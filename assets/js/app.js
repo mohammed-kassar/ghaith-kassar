@@ -1,0 +1,1746 @@
+import {
+    ADMIN_PASSCODE,
+    DAYS,
+    AI_QUOTES,
+    STAGE_ONE_SUBJECTS,
+    DEFAULT_LECTURES,
+    DEFAULT_ASSIGNMENTS
+} from './data.js';
+
+const STORAGE_KEY = 'iu_ai_portal_v1';
+const THEME_KEY = 'iu_ai_portal_theme';
+
+const DAY_INDEX_TO_AR = {
+    0: 'الأحد',
+    1: 'الاثنين',
+    2: 'الثلاثاء',
+    3: 'الأربعاء',
+    4: 'الخميس',
+    5: 'الجمعة',
+    6: 'السبت'
+};
+
+const PRIORITY_META = {
+    high: { label: 'أولوية عالية', short: 'عالية', className: 'badge-priority-high', rank: 0 },
+    medium: { label: 'أولوية متوسطة', short: 'متوسطة', className: 'badge-priority-medium', rank: 1 },
+    low: { label: 'أولوية منخفضة', short: 'منخفضة', className: 'badge-priority-low', rank: 2 }
+};
+
+const TYPE_META = {
+    'نظري': { label: 'نظري', className: 'badge-theory', icon: 'book-open' },
+    'عملي': { label: 'عملي', className: 'badge-practical', icon: 'flask-conical' },
+    'استراحة': { label: 'استراحة', className: 'badge-break', icon: 'coffee' }
+};
+
+const state = {
+    lectures: [],
+    assignments: [],
+    activeTab: 'dashboard',
+    selectedDay: 'all',
+    scheduleView: 'cards',
+    filters: {
+        subject: 'all',
+        priority: 'all',
+        search: ''
+    },
+    isAdmin: false,
+    quoteIndex: 0
+};
+
+let firestoreRef = null;
+let firestoreApi = null;
+
+/* ==========================================================================
+   Utility & Security Helpers
+   ========================================================================== */
+
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function cloneData(list) {
+    return list.map((item) => ({ ...item }));
+}
+
+function refreshIcons() {
+    if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
+        try {
+            window.lucide.createIcons();
+        } catch (err) {
+            console.warn('Lucide icon refresh skipped:', err);
+        }
+    }
+}
+
+function timeToMinutes(timeStr) {
+    if (!timeStr || typeof timeStr !== 'string') return 0;
+    const parts = timeStr.split(':').map(Number);
+    if (parts.length < 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return 0;
+    return parts[0] * 60 + parts[1];
+}
+
+function formatDurationMinutes(totalMinutes) {
+    const mins = Math.max(0, Math.round(totalMinutes));
+    if (mins < 60) {
+        if (mins <= 1) return 'أقل من دقيقة';
+        if (mins === 2) return 'دقيقتان';
+        if (mins <= 10) return `${mins} دقائق`;
+        return `${mins} دقيقة`;
+    }
+    const hours = Math.floor(mins / 60);
+    const rem = mins % 60;
+    const hourText = hours === 1 ? 'ساعة' : hours === 2 ? 'ساعتين' : `${hours} ساعات`;
+    if (rem === 0) return hourText;
+    return `${hourText} و${rem} د`;
+}
+
+function formatTime12h(timeStr) {
+    if (!timeStr || typeof timeStr !== 'string') return '';
+    const [hRaw, mRaw] = timeStr.split(':').map(Number);
+    if (Number.isNaN(hRaw) || Number.isNaN(mRaw)) return timeStr;
+    const suffix = hRaw >= 12 ? 'م' : 'ص';
+    const hour12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
+    const minute = String(mRaw).padStart(2, '0');
+    return `${hour12}:${minute} ${suffix}`;
+}
+
+function getTodayArabicDay(date = new Date()) {
+    return DAY_INDEX_TO_AR[date.getDay()] || 'السبت';
+}
+
+function getLocalDateKey(date = new Date()) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function getRelativeDueInfo(dueStr) {
+    if (!dueStr) {
+        return { label: 'بدون موعد', className: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/25', diffDays: 9999 };
+    }
+    const parts = String(dueStr).split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) {
+        return { label: String(dueStr), className: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/25', diffDays: 9999 };
+    }
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const dueStart = new Date(parts[0], parts[1] - 1, parts[2]);
+    const diffDays = Math.round((dueStart.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24));
+
+    if (diffDays < 0) {
+        return {
+            label: 'انتهى الموعد',
+            className: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30',
+            diffDays
+        };
+    }
+    if (diffDays === 0) {
+        return {
+            label: 'اليوم',
+            className: 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/35',
+            diffDays
+        };
+    }
+    if (diffDays === 1) {
+        return {
+            label: 'غداً',
+            className: 'bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30',
+            diffDays
+        };
+    }
+    if (diffDays === 2) {
+        return {
+            label: 'بعد يومين',
+            className: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30',
+            diffDays
+        };
+    }
+    if (diffDays <= 10) {
+        return {
+            label: `بعد ${diffDays} أيام`,
+            className: 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border border-blue-500/25',
+            diffDays
+        };
+    }
+    return {
+        label: `بعد ${diffDays} يوم`,
+        className: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25',
+        diffDays
+    };
+}
+
+function formatDueDateDisplay(dueStr) {
+    if (!dueStr) return '-';
+    const parts = String(dueStr).split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return dueStr;
+    const dateObj = new Date(parts[0], parts[1] - 1, parts[2]);
+    try {
+        return new Intl.DateTimeFormat('ar-IQ', {
+            weekday: 'short',
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric'
+        }).format(dateObj);
+    } catch {
+        return dueStr;
+    }
+}
+
+function getNextId(items, startBase = 100) {
+    let maxId = startBase;
+    for (const item of items) {
+        const numericId = Number(item.id);
+        if (!Number.isNaN(numericId) && numericId > maxId) {
+            maxId = numericId;
+        }
+    }
+    return maxId + 1;
+}
+
+function normalizeLecture(raw, fallbackId) {
+    if (!raw || typeof raw !== 'object') return null;
+    const validType = TYPE_META[raw.type] ? raw.type : 'نظري';
+    return {
+        id: Number(raw.id) || fallbackId,
+        day: DAYS.includes(raw.day) ? raw.day : DAYS[0],
+        subject: String(raw.subject || '').trim() || 'محاضرة بدون عنوان',
+        start: String(raw.start || '08:30').trim(),
+        end: String(raw.end || '09:30').trim(),
+        room: String(raw.room || '-').trim() || '-',
+        prof: String(raw.prof || '-').trim() || '-',
+        type: validType
+    };
+}
+
+function normalizeAssignment(raw, fallbackId) {
+    if (!raw || typeof raw !== 'object') return null;
+    const validPriority = PRIORITY_META[raw.priority] ? raw.priority : 'medium';
+    return {
+        id: Number(raw.id) || fallbackId,
+        title: String(raw.title || '').trim() || 'واجب بدون عنوان',
+        subject: String(raw.subject || '').trim() || 'عام',
+        due: String(raw.due || getLocalDateKey()).trim(),
+        priority: validPriority,
+        notes: String(raw.notes || '').trim()
+    };
+}
+
+function getLectureTypeMeta(type) {
+    return TYPE_META[type] || TYPE_META['نظري'];
+}
+
+function getPriorityMeta(priority) {
+    return PRIORITY_META[priority] || PRIORITY_META.medium;
+}
+
+function sortLecturesChronologically(list) {
+    return [...list].sort((a, b) => {
+        const dayA = DAYS.indexOf(a.day);
+        const dayB = DAYS.indexOf(b.day);
+        const orderA = dayA === -1 ? 99 : dayA;
+        const orderB = dayB === -1 ? 99 : dayB;
+        if (orderA !== orderB) return orderA - orderB;
+        return timeToMinutes(a.start) - timeToMinutes(b.start);
+    });
+}
+
+function sortAssignmentsByDue(list) {
+    return [...list].sort((a, b) => {
+        const cmpDue = String(a.due || '9999-12-31').localeCompare(String(b.due || '9999-12-31'));
+        if (cmpDue !== 0) return cmpDue;
+        return getPriorityMeta(a.priority).rank - getPriorityMeta(b.priority).rank;
+    });
+}
+
+/* ==========================================================================
+   Toast Notifications
+   ========================================================================== */
+
+function showToast(message, type = 'info') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+
+    const palette = {
+        success: {
+            icon: 'check-circle-2',
+            wrap: 'bg-emerald-950/92 text-emerald-100 border-emerald-500/40',
+            iconColor: 'text-emerald-400'
+        },
+        error: {
+            icon: 'alert-circle',
+            wrap: 'bg-rose-950/92 text-rose-100 border-rose-500/40',
+            iconColor: 'text-rose-400'
+        },
+        warning: {
+            icon: 'alert-triangle',
+            wrap: 'bg-amber-950/92 text-amber-100 border-amber-500/40',
+            iconColor: 'text-amber-400'
+        },
+        info: {
+            icon: 'info',
+            wrap: 'bg-slate-900/95 text-slate-100 border-blue-500/35',
+            iconColor: 'text-cyan-400'
+        }
+    };
+
+    const style = palette[type] || palette.info;
+    const toast = document.createElement('div');
+    toast.className = `toast-item flex items-center gap-3 px-4 py-3 rounded-2xl border shadow-xl backdrop-blur-md text-xs sm:text-sm font-bold ${style.wrap}`;
+    toast.innerHTML = `
+        <i data-lucide="${style.icon}" class="w-4 h-4 shrink-0 ${style.iconColor}"></i>
+        <span class="flex-1 leading-snug">${escapeHtml(message)}</span>
+    `;
+    container.appendChild(toast);
+    refreshIcons();
+
+    window.setTimeout(() => {
+        toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        window.setTimeout(() => toast.remove(), 260);
+    }, 3200);
+}
+
+/* ==========================================================================
+   Persistence (localStorage + optional Firebase Firestore)
+   ========================================================================== */
+
+function loadLocalData() {
+    try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+            state.lectures = cloneData(DEFAULT_LECTURES);
+            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+            return;
+        }
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.lectures)) {
+            state.lectures = parsed.lectures
+                .map((item, idx) => normalizeLecture(item, idx + 1))
+                .filter(Boolean);
+        } else {
+            state.lectures = cloneData(DEFAULT_LECTURES);
+        }
+
+        if (parsed && Array.isArray(parsed.assignments)) {
+            state.assignments = parsed.assignments
+                .map((item, idx) => normalizeAssignment(item, 101 + idx))
+                .filter(Boolean);
+        } else {
+            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+        }
+    } catch (err) {
+        console.warn('Could not parse local data, falling back to defaults:', err);
+        state.lectures = cloneData(DEFAULT_LECTURES);
+        state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+    }
+}
+
+function saveData() {
+    const payload = {
+        lectures: state.lectures,
+        assignments: state.assignments,
+        updatedAt: new Date().toISOString()
+    };
+    try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch (err) {
+        console.warn('Failed saving to localStorage:', err);
+    }
+
+    if (firestoreRef && firestoreApi && typeof firestoreApi.setDoc === 'function') {
+        firestoreApi.setDoc(firestoreRef, payload, { merge: true }).catch((err) => {
+            console.warn('Firestore sync skipped:', err);
+        });
+    }
+}
+
+async function initOptionalFirebaseSync() {
+    if (typeof window === 'undefined' || typeof window.__firebase_config === 'undefined') {
+        return;
+    }
+    try {
+        const config = typeof window.__firebase_config === 'string'
+            ? JSON.parse(window.__firebase_config)
+            : window.__firebase_config;
+        if (!config || typeof config !== 'object' || !config.projectId) {
+            return;
+        }
+
+        const appMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js');
+        const fsMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js');
+
+        const fbApp = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(config);
+        const db = fsMod.getFirestore(fbApp);
+        const docRef = fsMod.doc(db, 'iu_ai_portal_state', 'main');
+
+        firestoreRef = docRef;
+        firestoreApi = { setDoc: fsMod.setDoc };
+
+        fsMod.onSnapshot(
+            docRef,
+            (snapshot) => {
+                if (!snapshot.exists()) return;
+                const data = snapshot.data();
+                let changed = false;
+                if (Array.isArray(data.lectures)) {
+                    state.lectures = data.lectures
+                        .map((item, idx) => normalizeLecture(item, idx + 1))
+                        .filter(Boolean);
+                    changed = true;
+                }
+                if (Array.isArray(data.assignments)) {
+                    state.assignments = data.assignments
+                        .map((item, idx) => normalizeAssignment(item, 101 + idx))
+                        .filter(Boolean);
+                    changed = true;
+                }
+                if (changed) {
+                    try {
+                        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                            lectures: state.lectures,
+                            assignments: state.assignments,
+                            updatedAt: data.updatedAt || new Date().toISOString()
+                        }));
+                    } catch {
+                        // Ignore storage quota issues during remote sync
+                    }
+                    renderAll();
+                }
+            },
+            (err) => {
+                console.warn('Firestore listener disabled:', err);
+            }
+        );
+    } catch (err) {
+        console.warn('Optional Firebase sync unavailable:', err);
+    }
+}
+
+/* ==========================================================================
+   Theme Management
+   ========================================================================== */
+
+function applyTheme(theme) {
+    const isDark = theme !== 'light';
+    document.documentElement.classList.toggle('dark', isDark);
+
+    const themeLabel = document.getElementById('theme-label');
+    if (themeLabel) {
+        themeLabel.textContent = isDark ? 'الوضع النهاري' : 'الوضع الليلي';
+    }
+
+    try {
+        window.localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+    } catch {
+        // Ignore storage write error
+    }
+    refreshIcons();
+}
+
+function initTheme() {
+    let savedTheme = 'dark';
+    try {
+        const stored = window.localStorage.getItem(THEME_KEY);
+        if (stored === 'light' || stored === 'dark') {
+            savedTheme = stored;
+        }
+    } catch {
+        savedTheme = 'dark';
+    }
+    applyTheme(savedTheme);
+}
+
+function toggleTheme() {
+    const currentlyDark = document.documentElement.classList.contains('dark');
+    applyTheme(currentlyDark ? 'light' : 'dark');
+}
+
+/* ==========================================================================
+   Modal Management
+   ========================================================================== */
+
+function openModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    refreshIcons();
+}
+
+function closeModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (!modal) return;
+    modal.classList.add('hidden');
+    const anyOpen = document.querySelector('.modal-backdrop:not(.hidden)');
+    if (!anyOpen) {
+        document.body.style.overflow = '';
+    }
+}
+
+function closeAllModals() {
+    document.querySelectorAll('.modal-backdrop').forEach((modal) => {
+        modal.classList.add('hidden');
+    });
+    document.body.style.overflow = '';
+}
+
+/* ==========================================================================
+   Admin Mode
+   ========================================================================== */
+
+function updateAdminUI() {
+    document.body.classList.toggle('is-admin', state.isAdmin);
+
+    const modeBadge = document.getElementById('mode-status-badge');
+    if (modeBadge) {
+        if (state.isAdmin) {
+            modeBadge.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40';
+            modeBadge.innerHTML = '<i data-lucide="shield-check" class="w-3.5 h-3.5"></i><span>وضع المشرف</span>';
+        } else {
+            modeBadge.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-300/60 dark:border-white/15';
+            modeBadge.innerHTML = '<i data-lucide="user-check" class="w-3.5 h-3.5 text-cyan-500"></i><span>وضع الطالب</span>';
+        }
+    }
+
+    const sidebarLabel = document.getElementById('sidebar-admin-label');
+    if (sidebarLabel) {
+        sidebarLabel.textContent = state.isAdmin ? 'خروج المشرف' : 'دخول المشرف';
+    }
+
+    const mobileLabel = document.getElementById('mobile-admin-label');
+    if (mobileLabel) {
+        mobileLabel.textContent = state.isAdmin ? 'خروج' : 'مشرف';
+    }
+
+    refreshIcons();
+}
+
+function handleAdminButtonClick() {
+    if (state.isAdmin) {
+        state.isAdmin = false;
+        updateAdminUI();
+        renderAll();
+        showToast('تم الخروج من وضع المشرف والعودة إلى وضع الطالب.', 'info');
+        return;
+    }
+
+    const passInput = document.getElementById('admin-passcode');
+    const errorEl = document.getElementById('admin-login-error');
+    if (passInput) passInput.value = '';
+    if (errorEl) errorEl.classList.add('hidden');
+    openModal('admin-login-modal');
+    window.setTimeout(() => passInput?.focus(), 60);
+}
+
+function handleAdminLoginSubmit(event) {
+    event.preventDefault();
+    const passInput = document.getElementById('admin-passcode');
+    const errorEl = document.getElementById('admin-login-error');
+    const entered = (passInput?.value || '').trim();
+
+    if (entered !== ADMIN_PASSCODE) {
+        if (errorEl) errorEl.classList.remove('hidden');
+        passInput?.focus();
+        passInput?.select();
+        return;
+    }
+
+    if (errorEl) errorEl.classList.add('hidden');
+    state.isAdmin = true;
+    closeModal('admin-login-modal');
+    updateAdminUI();
+    renderAll();
+    showToast('تم تفعيل وضع المشرف بنجاح. يمكنك الآن تعديل الجدول والواجبات.', 'success');
+}
+
+function handleResetDefaults() {
+    if (!state.isAdmin) {
+        showToast('يرجى تفعيل وضع المشرف أولاً.', 'warning');
+        return;
+    }
+    const confirmed = window.confirm('هل أنت متأكد من استعادة الجدول والواجبات الافتراضية؟ سيتم مسح جميع التعديلات الحالية.');
+    if (!confirmed) return;
+
+    state.lectures = cloneData(DEFAULT_LECTURES);
+    state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+    state.filters = { subject: 'all', priority: 'all', search: '' };
+    state.selectedDay = 'all';
+
+    const searchInput = document.getElementById('assignment-search');
+    const prioritySelect = document.getElementById('assignment-priority-filter');
+    if (searchInput) searchInput.value = '';
+    if (prioritySelect) prioritySelect.value = 'all';
+
+    saveData();
+    renderAll();
+    showToast('تمت استعادة البيانات الافتراضية بنجاح.', 'success');
+}
+
+/* ==========================================================================
+   Navigation & Tab Switching
+   ========================================================================== */
+
+function switchTab(tabName) {
+    const allowed = ['dashboard', 'schedule', 'assignments'];
+    if (!allowed.includes(tabName)) return;
+    state.activeTab = tabName;
+
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+        panel.classList.add('hidden');
+    });
+    const activePanel = document.getElementById(`tab-${tabName}`);
+    if (activePanel) activePanel.classList.remove('hidden');
+
+    document.querySelectorAll('[data-tab]').forEach((btn) => {
+        const isActive = btn.getAttribute('data-tab') === tabName;
+        btn.classList.toggle('active', isActive);
+        if (isActive) {
+            btn.setAttribute('aria-current', 'page');
+        } else {
+            btn.removeAttribute('aria-current');
+        }
+    });
+
+    if (tabName === 'dashboard') {
+        renderDashboard();
+    } else if (tabName === 'schedule') {
+        renderSchedule();
+    } else if (tabName === 'assignments') {
+        renderAssignments();
+    }
+
+    refreshIcons();
+}
+
+function updateAssignmentBadges() {
+    const count = String(state.assignments.length);
+    const sidebarBadge = document.getElementById('sidebar-assignments-badge');
+    const mobileBadge = document.getElementById('mobile-assignments-badge');
+    if (sidebarBadge) sidebarBadge.textContent = count;
+    if (mobileBadge) mobileBadge.textContent = count;
+}
+
+/* ==========================================================================
+   Dashboard Rendering
+   ========================================================================== */
+
+function updateDateDisplays() {
+    const now = new Date();
+    let fullDate = '';
+    let compactDate = '';
+
+    try {
+        fullDate = new Intl.DateTimeFormat('ar-IQ', {
+            weekday: 'long',
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric'
+        }).format(now);
+        compactDate = new Intl.DateTimeFormat('ar-IQ', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric'
+        }).format(now);
+    } catch {
+        fullDate = now.toDateString();
+        compactDate = now.toLocaleDateString();
+    }
+
+    const heroBadge = document.getElementById('current-date-badge');
+    if (heroBadge) {
+        heroBadge.innerHTML = `<i data-lucide="calendar" class="w-3.5 h-3.5 text-blue-500 dark:text-cyan-400"></i><span>${escapeHtml(fullDate)}</span>`;
+    }
+
+    const mobileDate = document.getElementById('mobile-date');
+    if (mobileDate) {
+        mobileDate.textContent = `${compactDate} • المرحلة الأولى`;
+    }
+}
+
+function renderQuote(nextRandom = false) {
+    const quoteEl = document.getElementById('ai-quote-text');
+    if (!quoteEl || !AI_QUOTES.length) return;
+    if (nextRandom) {
+        state.quoteIndex = (state.quoteIndex + 1) % AI_QUOTES.length;
+    }
+    quoteEl.textContent = AI_QUOTES[state.quoteIndex];
+}
+
+function findNextOrLiveLecture(now = new Date()) {
+    const nonBreaks = state.lectures.filter((lec) => lec.type !== 'استراحة');
+    if (!nonBreaks.length) return null;
+
+    const todayName = getTodayArabicDay(now);
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+    if (DAYS.includes(todayName)) {
+        const todayLecs = nonBreaks
+            .filter((lec) => lec.day === todayName)
+            .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+
+        const live = todayLecs.find(
+            (lec) => nowMinutes >= timeToMinutes(lec.start) && nowMinutes < timeToMinutes(lec.end)
+        );
+        if (live) {
+            return {
+                mode: 'live',
+                lecture: live,
+                remainingMinutes: timeToMinutes(live.end) - nowMinutes
+            };
+        }
+
+        const upcomingToday = todayLecs.find((lec) => timeToMinutes(lec.start) > nowMinutes);
+        if (upcomingToday) {
+            return {
+                mode: 'today',
+                lecture: upcomingToday,
+                startsInMinutes: timeToMinutes(upcomingToday.start) - nowMinutes
+            };
+        }
+    }
+
+    // Search next study day in circular Sat–Wed week order
+    for (let offset = 1; offset <= 7; offset += 1) {
+        const futureDate = new Date(now.getTime() + offset * 24 * 60 * 60 * 1000);
+        const futureDayName = getTodayArabicDay(futureDate);
+        if (!DAYS.includes(futureDayName)) continue;
+
+        const dayLecs = nonBreaks
+            .filter((lec) => lec.day === futureDayName)
+            .sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+
+        if (dayLecs.length) {
+            return {
+                mode: 'next-day',
+                lecture: dayLecs[0],
+                dayName: futureDayName,
+                offsetDays: offset
+            };
+        }
+    }
+    return null;
+}
+
+function renderDashboard() {
+    updateDateDisplays();
+    renderQuote(false);
+
+    const now = new Date();
+    const todayName = getTodayArabicDay(now);
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+    // KPI 1: Next / Live Lecture
+    const nextContainer = document.getElementById('dash-next-lecture');
+    if (nextContainer) {
+        const result = findNextOrLiveLecture(now);
+        if (!result) {
+            nextContainer.innerHTML = `
+                <p class="text-sm font-bold text-slate-500 dark:text-slate-400">لا توجد محاضرات مسجلة حالياً</p>
+                <p class="text-xs text-slate-400">يمكن للمشرف إضافة المحاضرات من قسم الجدول.</p>
+            `;
+        } else {
+            const { lecture } = result;
+            const typeMeta = getLectureTypeMeta(lecture.type);
+            let statusChip = '';
+
+            if (result.mode === 'live') {
+                statusChip = `
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            <span class="live-pulse-dot"></span>
+                            جارية الآن
+                        </span>
+                        <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            متبقٍ ${escapeHtml(formatDurationMinutes(result.remainingMinutes))}
+                        </span>
+                    </div>
+                `;
+            } else if (result.mode === 'today') {
+                statusChip = `
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
+                            <i data-lucide="clock" class="w-3 h-3"></i>
+                            القادمة اليوم
+                        </span>
+                        <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                            بعد ${escapeHtml(formatDurationMinutes(result.startsInMinutes))}
+                        </span>
+                    </div>
+                `;
+            } else {
+                const dayHint = result.offsetDays === 1 ? `غداً (${result.dayName})` : `يوم ${result.dayName}`;
+                statusChip = `
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                            <i data-lucide="sunrise" class="w-3 h-3"></i>
+                            ${escapeHtml(dayHint)}
+                        </span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${typeMeta.className}">
+                            ${escapeHtml(typeMeta.label)}
+                        </span>
+                    </div>
+                `;
+            }
+
+            nextContainer.innerHTML = `
+                ${statusChip}
+                <h4 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                    ${escapeHtml(lecture.subject)}
+                </h4>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    <span class="inline-flex items-center gap-1 tabular-nums">
+                        <i data-lucide="clock-3" class="w-3.5 h-3.5 text-cyan-500"></i>
+                        ${escapeHtml(formatTime12h(lecture.start))} - ${escapeHtml(formatTime12h(lecture.end))}
+                    </span>
+                    ${lecture.room && lecture.room !== '-' ? `
+                        <span class="inline-flex items-center gap-1">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-blue-500"></i>
+                            ${escapeHtml(lecture.room)}
+                        </span>
+                    ` : ''}
+                </div>
+            `;
+        }
+    }
+
+    // KPI 2: Assignments Count
+    const assignCountEl = document.getElementById('dash-assignments-count');
+    const highPriorityEl = document.getElementById('dash-high-priority');
+    const highCount = state.assignments.filter((a) => a.priority === 'high').length;
+    if (assignCountEl) assignCountEl.textContent = String(state.assignments.length);
+    if (highPriorityEl) {
+        if (highCount > 0) {
+            highPriorityEl.textContent = `${highCount} بأولوية عالية`;
+            highPriorityEl.className = 'tabular-nums text-xs font-bold text-rose-600 dark:text-rose-300';
+        } else {
+            highPriorityEl.textContent = 'لا توجد واجبات بأولوية عالية';
+            highPriorityEl.className = 'tabular-nums text-xs font-bold text-emerald-600 dark:text-emerald-300';
+        }
+    }
+
+    // KPI 3: Weekly Load
+    const weeklyLectures = state.lectures.filter((lec) => lec.type !== 'استراحة');
+    const theoryCount = weeklyLectures.filter((lec) => lec.type === 'نظري').length;
+    const practicalCount = weeklyLectures.filter((lec) => lec.type === 'عملي').length;
+    const weeklyCountEl = document.getElementById('dash-weekly-lectures');
+    const weeklyBreakdownEl = document.getElementById('dash-weekly-breakdown');
+    if (weeklyCountEl) weeklyCountEl.textContent = String(weeklyLectures.length);
+    if (weeklyBreakdownEl) {
+        weeklyBreakdownEl.textContent = `${theoryCount} نظري • ${practicalCount} عملي • ${STAGE_ONE_SUBJECTS.length} مواد دراسية`;
+    }
+
+    // Today's Lectures Panel
+    const todayLabelEl = document.getElementById('dash-today-label');
+    const todayListEl = document.getElementById('dash-today-lectures');
+    const todayItems = sortLecturesChronologically(
+        state.lectures.filter((lec) => lec.day === todayName)
+    );
+
+    if (todayLabelEl) {
+        if (!DAYS.includes(todayName)) {
+            todayLabelEl.textContent = `عطلة نهاية الأسبوع (${todayName}) — لا توجد محاضرات`;
+        } else {
+            todayLabelEl.textContent = `جدول ${todayName} (${todayItems.length} فقرات)`;
+        }
+    }
+
+    if (todayListEl) {
+        if (!DAYS.includes(todayName)) {
+            todayListEl.innerHTML = `
+                <div class="empty-state-box h-full min-h-[12rem]">
+                    <span class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 mb-3">
+                        <i data-lucide="coffee" class="w-6 h-6"></i>
+                    </span>
+                    <p class="text-sm font-extrabold text-slate-800 dark:text-slate-100">عطلة نهاية الأسبوع (${escapeHtml(todayName)})</p>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
+                        استغل وقتك في مراجعة المواد أو إنهاء الواجبات والمشاريع. يبدأ الدوام القادم يوم السبت.
+                    </p>
+                </div>
+            `;
+        } else if (!todayItems.length) {
+            todayListEl.innerHTML = `
+                <div class="empty-state-box h-full min-h-[12rem]">
+                    <i data-lucide="calendar-off" class="w-10 h-10 text-slate-400 mb-2"></i>
+                    <p class="text-sm font-bold text-slate-600 dark:text-slate-300">لا توجد محاضرات مسجلة لهذا اليوم.</p>
+                </div>
+            `;
+        } else {
+            todayListEl.innerHTML = todayItems.map((lec) => {
+                const meta = getLectureTypeMeta(lec.type);
+                const startM = timeToMinutes(lec.start);
+                const endM = timeToMinutes(lec.end);
+                const isLive = lec.type !== 'استراحة' && nowMinutes >= startM && nowMinutes < endM;
+                const isPast = nowMinutes >= endM;
+
+                return `
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border ${isLive ? 'border-emerald-500/45 bg-emerald-500/10' : 'border-slate-200/75 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/45'} ${isPast ? 'opacity-70' : ''} transition">
+                        <div class="flex items-start gap-3 min-w-0">
+                            <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl shrink-0 ${meta.className}">
+                                <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
+                            </span>
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h4 class="text-sm font-extrabold text-slate-900 dark:text-white leading-snug">
+                                        ${escapeHtml(lec.subject)}
+                                    </h4>
+                                    ${isLive ? `
+                                        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
+                                            <span class="live-pulse-dot"></span>
+                                            جارية الآن
+                                        </span>
+                                    ` : ''}
+                                </div>
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400 mt-1">
+                                    <span class="inline-flex items-center gap-1">
+                                        <i data-lucide="map-pin" class="w-3 h-3"></i>
+                                        ${escapeHtml(lec.room)}
+                                    </span>
+                                    ${lec.prof && lec.prof !== '-' ? `
+                                        <span class="inline-flex items-center gap-1">
+                                            <i data-lucide="user" class="w-3 h-3"></i>
+                                            ${escapeHtml(lec.prof)}
+                                        </span>
+                                    ` : ''}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0">
+                            <span class="tabular-nums text-xs font-bold text-slate-700 dark:text-slate-200 bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-2.5 py-1 rounded-lg">
+                                ${escapeHtml(lec.start)} - ${escapeHtml(lec.end)}
+                            </span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${meta.className}">
+                                ${escapeHtml(meta.label)}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    // Upcoming Assignments Panel
+    const urgentEl = document.getElementById('dash-urgent-assignments');
+    if (urgentEl) {
+        const upcoming = sortAssignmentsByDue(state.assignments).slice(0, 4);
+        if (!upcoming.length) {
+            urgentEl.innerHTML = `
+                <div class="empty-state-box h-full min-h-[12rem]">
+                    <i data-lucide="sparkles" class="w-10 h-10 text-violet-400 mb-2"></i>
+                    <p class="text-sm font-bold text-slate-600 dark:text-slate-300">لا توجد واجبات أو مشاريع مسجلة.</p>
+                </div>
+            `;
+        } else {
+            urgentEl.innerHTML = upcoming.map((item) => {
+                const prio = getPriorityMeta(item.priority);
+                const dueInfo = getRelativeDueInfo(item.due);
+                return `
+                    <div class="p-3.5 rounded-xl border border-slate-200/75 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/45 space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                            <h4 class="text-sm font-extrabold text-slate-900 dark:text-white leading-snug">
+                                ${escapeHtml(item.title)}
+                            </h4>
+                            <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prio.className}">
+                                ${escapeHtml(prio.short)}
+                            </span>
+                        </div>
+                        <p class="text-xs font-medium text-blue-700 dark:text-cyan-300 truncate">
+                            ${escapeHtml(item.subject)}
+                        </p>
+                        <div class="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                            <span class="tabular-nums text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                                <i data-lucide="calendar" class="w-3 h-3"></i>
+                                ${escapeHtml(item.due)}
+                            </span>
+                            <span class="tabular-nums inline-flex items-center px-2 py-0.5 rounded-full ${dueInfo.className}">
+                                ${escapeHtml(dueInfo.label)}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
+    updateAssignmentBadges();
+    refreshIcons();
+}
+
+/* ==========================================================================
+   Schedule Rendering & CRUD
+   ========================================================================== */
+
+function renderDayFilterTabs() {
+    const container = document.getElementById('day-filter-tabs');
+    if (!container) return;
+
+    const todayName = getTodayArabicDay();
+    const tabs = [
+        { key: 'all', label: 'الأسبوع بالكامل' },
+        ...DAYS.map((day) => ({ key: day, label: day }))
+    ];
+
+    container.innerHTML = tabs.map((tab) => {
+        const isActive = state.selectedDay === tab.key;
+        const isToday = tab.key === todayName;
+        const count = tab.key === 'all'
+            ? state.lectures.length
+            : state.lectures.filter((l) => l.day === tab.key).length;
+
+        return `
+            <button
+                type="button"
+                role="tab"
+                data-day-filter="${escapeHtml(tab.key)}"
+                aria-selected="${isActive ? 'true' : 'false'}"
+                class="day-tab ${isActive ? 'active' : ''}"
+            >
+                <span>${escapeHtml(tab.label)}</span>
+                ${isToday ? `
+                    <span class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${isActive ? 'bg-white/25 text-white' : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'}">
+                        اليوم
+                    </span>
+                ` : ''}
+                <span class="tabular-nums text-[11px] opacity-80">(${count})</span>
+            </button>
+        `;
+    }).join('');
+}
+
+function updateScheduleViewToggleUI() {
+    const cardsBtn = document.getElementById('schedule-view-cards');
+    const tableBtn = document.getElementById('schedule-view-table');
+    const isCards = state.scheduleView === 'cards';
+
+    if (cardsBtn) {
+        cardsBtn.classList.toggle('active', isCards);
+        cardsBtn.setAttribute('aria-pressed', isCards ? 'true' : 'false');
+    }
+    if (tableBtn) {
+        tableBtn.classList.toggle('active', !isCards);
+        tableBtn.setAttribute('aria-pressed', !isCards ? 'true' : 'false');
+    }
+}
+
+function renderSchedule() {
+    renderDayFilterTabs();
+    updateScheduleViewToggleUI();
+
+    const container = document.getElementById('schedule-list');
+    if (!container) return;
+
+    const todayName = getTodayArabicDay();
+    const now = new Date();
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+    const filtered = sortLecturesChronologically(
+        state.selectedDay === 'all'
+            ? state.lectures
+            : state.lectures.filter((lec) => lec.day === state.selectedDay)
+    );
+
+    if (!filtered.length) {
+        container.innerHTML = `
+            <div class="empty-state-box">
+                <span class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-blue-500/15 text-blue-500 mb-3">
+                    <i data-lucide="calendar-x" class="w-6 h-6"></i>
+                </span>
+                <p class="text-sm font-extrabold text-slate-800 dark:text-slate-100">لا توجد محاضرات مطابقة للعرض</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">اختر يوماً آخر أو استخدم وضع المشرف لإضافة محاضرة جديدة.</p>
+            </div>
+        `;
+        refreshIcons();
+        return;
+    }
+
+    if (state.scheduleView === 'table') {
+        const rowsHtml = filtered.map((lec) => {
+            const meta = getLectureTypeMeta(lec.type);
+            const isLive = lec.day === todayName && lec.type !== 'استراحة'
+                && nowMinutes >= timeToMinutes(lec.start) && nowMinutes < timeToMinutes(lec.end);
+
+            return `
+                <tr class="${isLive ? 'bg-emerald-500/10' : ''}">
+                    <td class="whitespace-nowrap font-bold text-slate-900 dark:text-white">
+                        <span class="inline-flex items-center gap-1.5">
+                            ${escapeHtml(lec.day)}
+                            ${lec.day === todayName ? '<span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">اليوم</span>' : ''}
+                        </span>
+                    </td>
+                    <td class="whitespace-nowrap tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+                        <span class="inline-flex items-center gap-1.5">
+                            ${isLive ? '<span class="live-pulse-dot" title="جارية الآن"></span>' : ''}
+                            ${escapeHtml(lec.start)} - ${escapeHtml(lec.end)}
+                        </span>
+                    </td>
+                    <td class="font-bold text-slate-900 dark:text-white min-w-[200px]">
+                        ${escapeHtml(lec.subject)}
+                    </td>
+                    <td class="whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${meta.className}">
+                            <i data-lucide="${meta.icon}" class="w-3 h-3"></i>
+                            ${escapeHtml(meta.label)}
+                        </span>
+                    </td>
+                    <td class="whitespace-nowrap text-slate-600 dark:text-slate-300">${escapeHtml(lec.room)}</td>
+                    <td class="whitespace-nowrap text-slate-600 dark:text-slate-300">${escapeHtml(lec.prof)}</td>
+                    <td class="admin-only whitespace-nowrap">
+                        <div class="inline-flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                data-edit-lecture="${escapeHtml(lec.id)}"
+                                aria-label="تعديل المحاضرة"
+                                title="تعديل"
+                                class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 transition"
+                            >
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button
+                                type="button"
+                                data-delete-lecture="${escapeHtml(lec.id)}"
+                                aria-label="حذف المحاضرة"
+                                title="حذف"
+                                class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition"
+                            >
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        container.innerHTML = `
+            <div class="schedule-table-wrap">
+                <table class="schedule-table">
+                    <thead>
+                        <tr>
+                            <th>اليوم</th>
+                            <th>الوقت</th>
+                            <th>المادة الدراسية</th>
+                            <th>النوع</th>
+                            <th>القاعة / المختبر</th>
+                            <th>الأستاذ المحاضر</th>
+                            <th class="admin-only">إجراءات</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </div>
+        `;
+        refreshIcons();
+        return;
+    }
+
+    // Card View grouped by day
+    const dayGroups = [];
+    for (const day of DAYS) {
+        const items = filtered.filter((lec) => lec.day === day);
+        if (items.length) dayGroups.push({ day, items });
+    }
+
+    container.innerHTML = dayGroups.map(({ day, items }) => {
+        const isToday = day === todayName;
+        const cardsHtml = items.map((lec) => {
+            const meta = getLectureTypeMeta(lec.type);
+            const isLive = isToday && lec.type !== 'استراحة'
+                && nowMinutes >= timeToMinutes(lec.start) && nowMinutes < timeToMinutes(lec.end);
+
+            return `
+                <article class="glass-card card-interactive rounded-2xl p-5 flex flex-col gap-3.5 relative overflow-hidden ${isLive ? 'ring-2 ring-emerald-500/50' : ''}">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${meta.className}">
+                                <i data-lucide="${meta.icon}" class="w-3.5 h-3.5"></i>
+                                ${escapeHtml(meta.label)}
+                            </span>
+                            ${isLive ? `
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
+                                    <span class="live-pulse-dot"></span>
+                                    جارية الآن
+                                </span>
+                            ` : ''}
+                        </div>
+
+                        <div class="admin-only inline-flex items-center gap-1 shrink-0">
+                            <button
+                                type="button"
+                                data-edit-lecture="${escapeHtml(lec.id)}"
+                                aria-label="تعديل المحاضرة"
+                                title="تعديل"
+                                class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 transition"
+                            >
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button
+                                type="button"
+                                data-delete-lecture="${escapeHtml(lec.id)}"
+                                aria-label="حذف المحاضرة"
+                                title="حذف"
+                                class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition"
+                            >
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <h4 class="text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                        ${escapeHtml(lec.subject)}
+                    </h4>
+
+                    <div class="grid grid-cols-1 gap-2 pt-3 mt-auto border-t border-slate-200/70 dark:border-slate-800/80 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        <div class="flex items-center gap-2 tabular-nums">
+                            <i data-lucide="clock-3" class="w-3.5 h-3.5 text-cyan-500 shrink-0"></i>
+                            <span>${escapeHtml(formatTime12h(lec.start))} - ${escapeHtml(formatTime12h(lec.end))}</span>
+                            <span class="text-slate-400 font-latin">(${escapeHtml(lec.start)}-${escapeHtml(lec.end)})</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-blue-500 shrink-0"></i>
+                            <span>${escapeHtml(lec.room)}</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="user-round" class="w-3.5 h-3.5 text-violet-500 shrink-0"></i>
+                            <span>${escapeHtml(lec.prof)}</span>
+                        </div>
+                    </div>
+                </article>
+            `;
+        }).join('');
+
+        return `
+            <div class="space-y-3">
+                <div class="flex items-center justify-between gap-2 px-1">
+                    <div class="flex items-center gap-2.5">
+                        <h3 class="text-lg font-black text-slate-900 dark:text-white">${escapeHtml(day)}</h3>
+                        ${isToday ? `
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/35">
+                                اليوم
+                            </span>
+                        ` : ''}
+                    </div>
+                    <span class="tabular-nums text-xs font-bold text-slate-500 dark:text-slate-400">
+                        ${items.length} فقرات
+                    </span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    ${cardsHtml}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    refreshIcons();
+}
+
+function openLectureModal(editLecture = null) {
+    if (!state.isAdmin) {
+        showToast('يرجى تفعيل وضع المشرف أولاً.', 'warning');
+        return;
+    }
+
+    const titleEl = document.getElementById('lecture-modal-title');
+    const idEl = document.getElementById('lec-edit-id');
+    const subjectEl = document.getElementById('lec-subject');
+    const dayEl = document.getElementById('lec-day');
+    const typeEl = document.getElementById('lec-type');
+    const startEl = document.getElementById('lec-start');
+    const endEl = document.getElementById('lec-end');
+    const roomEl = document.getElementById('lec-room');
+    const profEl = document.getElementById('lec-prof');
+
+    if (editLecture) {
+        if (titleEl) titleEl.textContent = 'تعديل المحاضرة';
+        if (idEl) idEl.value = String(editLecture.id);
+        if (subjectEl) subjectEl.value = editLecture.subject;
+        if (dayEl) dayEl.value = editLecture.day;
+        if (typeEl) typeEl.value = editLecture.type;
+        if (startEl) startEl.value = editLecture.start;
+        if (endEl) endEl.value = editLecture.end;
+        if (roomEl) roomEl.value = editLecture.room === '-' ? '' : editLecture.room;
+        if (profEl) profEl.value = editLecture.prof === '-' ? '' : editLecture.prof;
+    } else {
+        if (titleEl) titleEl.textContent = 'إضافة محاضرة جديدة';
+        if (idEl) idEl.value = '';
+        if (subjectEl) subjectEl.value = '';
+        if (dayEl) dayEl.value = state.selectedDay !== 'all' ? state.selectedDay : DAYS[0];
+        if (typeEl) typeEl.value = 'نظري';
+        if (startEl) startEl.value = '08:30';
+        if (endEl) endEl.value = '10:30';
+        if (roomEl) roomEl.value = '';
+        if (profEl) profEl.value = '';
+    }
+
+    openModal('lecture-modal');
+    window.setTimeout(() => subjectEl?.focus(), 60);
+}
+
+function handleLectureFormSubmit(event) {
+    event.preventDefault();
+    if (!state.isAdmin) return;
+
+    const editIdRaw = document.getElementById('lec-edit-id')?.value || '';
+    const subject = (document.getElementById('lec-subject')?.value || '').trim();
+    const day = document.getElementById('lec-day')?.value || DAYS[0];
+    const type = document.getElementById('lec-type')?.value || 'نظري';
+    const start = (document.getElementById('lec-start')?.value || '').trim();
+    const end = (document.getElementById('lec-end')?.value || '').trim();
+    const room = (document.getElementById('lec-room')?.value || '').trim() || '-';
+    const prof = (document.getElementById('lec-prof')?.value || '').trim() || '-';
+
+    if (!subject || !start || !end) {
+        showToast('يرجى ملء جميع الحقول المطلوبة.', 'error');
+        return;
+    }
+
+    if (timeToMinutes(end) <= timeToMinutes(start)) {
+        showToast('وقت النهاية يجب أن يكون بعد وقت البداية.', 'error');
+        return;
+    }
+
+    if (editIdRaw) {
+        const editId = Number(editIdRaw);
+        const index = state.lectures.findIndex((item) => Number(item.id) === editId);
+        if (index !== -1) {
+            state.lectures[index] = { id: editId, day, subject, start, end, room, prof, type };
+            showToast('تم تحديث المحاضرة بنجاح.', 'success');
+        }
+    } else {
+        const newId = getNextId(state.lectures, 1);
+        state.lectures.push({ id: newId, day, subject, start, end, room, prof, type });
+        showToast('تمت إضافة المحاضرة إلى الجدول بنجاح.', 'success');
+    }
+
+    saveData();
+    closeModal('lecture-modal');
+    renderDashboard();
+    renderSchedule();
+}
+
+function handleDeleteLecture(lectureId) {
+    if (!state.isAdmin) return;
+    const lec = state.lectures.find((item) => Number(item.id) === Number(lectureId));
+    if (!lec) return;
+    const confirmed = window.confirm(`هل أنت متأكد من حذف محاضرة "${lec.subject}"؟`);
+    if (!confirmed) return;
+
+    state.lectures = state.lectures.filter((item) => Number(item.id) !== Number(lectureId));
+    saveData();
+    renderDashboard();
+    renderSchedule();
+    showToast('تم حذف المحاضرة بنجاح.', 'info');
+}
+
+/* ==========================================================================
+   Assignments & Projects Rendering & CRUD
+   ========================================================================== */
+
+function populateSubjectFilter() {
+    const selectEl = document.getElementById('assignment-subject-filter');
+    if (!selectEl) return;
+
+    const currentValue = state.filters.subject || 'all';
+    const subjectsSet = new Set(STAGE_ONE_SUBJECTS);
+    for (const item of state.assignments) {
+        if (item.subject && item.subject.trim()) {
+            subjectsSet.add(item.subject.trim());
+        }
+    }
+    const subjects = Array.from(subjectsSet);
+
+    selectEl.innerHTML = [
+        '<option value="all">جميع المواد</option>',
+        ...subjects.map((subj) => `<option value="${escapeHtml(subj)}">${escapeHtml(subj)}</option>`)
+    ].join('');
+
+    if (currentValue !== 'all' && subjects.includes(currentValue)) {
+        selectEl.value = currentValue;
+    } else {
+        state.filters.subject = 'all';
+        selectEl.value = 'all';
+    }
+}
+
+function getFilteredAssignments() {
+    const query = state.filters.search.trim().toLowerCase();
+    const subject = state.filters.subject;
+    const priority = state.filters.priority;
+
+    return sortAssignmentsByDue(
+        state.assignments.filter((item) => {
+            if (subject !== 'all' && item.subject !== subject) return false;
+            if (priority !== 'all' && item.priority !== priority) return false;
+            if (query) {
+                const haystack = `${item.title} ${item.subject} ${item.notes || ''}`.toLowerCase();
+                if (!haystack.includes(query)) return false;
+            }
+            return true;
+        })
+    );
+}
+
+function renderAssignments() {
+    populateSubjectFilter();
+    updateAssignmentBadges();
+
+    const listEl = document.getElementById('assignments-list');
+    const countBadge = document.getElementById('assignments-count-badge');
+    if (!listEl) return;
+
+    const filtered = getFilteredAssignments();
+    const totalCount = state.assignments.length;
+
+    if (countBadge) {
+        const isFiltered = state.filters.subject !== 'all'
+            || state.filters.priority !== 'all'
+            || state.filters.search.trim() !== '';
+        countBadge.textContent = isFiltered
+            ? `${filtered.length} من ${totalCount} واجب`
+            : `${totalCount} واجب`;
+    }
+
+    if (!filtered.length) {
+        listEl.innerHTML = `
+            <div class="empty-state-box md:col-span-2">
+                <span class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-violet-500/15 text-violet-500 mb-3">
+                    <i data-lucide="inbox" class="w-6 h-6"></i>
+                </span>
+                <p class="text-sm font-extrabold text-slate-800 dark:text-slate-100">لا توجد واجبات مطابقة لمعايير البحث</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">جرّب تغيير المادة الدراسية أو الأولوية أو عبارة البحث.</p>
+            </div>
+        `;
+        refreshIcons();
+        return;
+    }
+
+    listEl.innerHTML = filtered.map((item) => {
+        const prio = getPriorityMeta(item.priority);
+        const dueInfo = getRelativeDueInfo(item.due);
+        const formattedDate = formatDueDateDisplay(item.due);
+
+        return `
+            <article class="glass-card card-interactive rounded-2xl p-5 flex flex-col gap-3.5 relative overflow-hidden">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${prio.className}">
+                            <i data-lucide="flag" class="w-3 h-3"></i>
+                            ${escapeHtml(prio.label)}
+                        </span>
+                        <span class="tabular-nums inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold ${dueInfo.className}">
+                            ${escapeHtml(dueInfo.label)}
+                        </span>
+                    </div>
+
+                    <div class="admin-only inline-flex items-center gap-1 shrink-0">
+                        <button
+                            type="button"
+                            data-edit-assignment="${escapeHtml(item.id)}"
+                            aria-label="تعديل الواجب"
+                            title="تعديل"
+                            class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-blue-600 dark:text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 transition"
+                        >
+                            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button
+                            type="button"
+                            data-delete-assignment="${escapeHtml(item.id)}"
+                            aria-label="حذف الواجب"
+                            title="حذف"
+                            class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 transition"
+                        >
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <h3 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white leading-snug">
+                    ${escapeHtml(item.title)}
+                </h3>
+
+                <div class="inline-flex items-center gap-1.5 self-start px-3 py-1 rounded-lg text-xs font-bold bg-blue-500/10 text-blue-700 dark:text-cyan-300 border border-blue-500/20">
+                    <i data-lucide="book-open" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>${escapeHtml(item.subject)}</span>
+                </div>
+
+                ${item.notes ? `
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-900/55 border border-slate-200/70 dark:border-slate-800 rounded-xl p-3 leading-relaxed">
+                        ${escapeHtml(item.notes)}
+                    </p>
+                ` : ''}
+
+                <div class="flex items-center justify-between gap-2 pt-3 mt-auto border-t border-slate-200/70 dark:border-slate-800/80 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <span class="inline-flex items-center gap-1.5">
+                        <i data-lucide="calendar-check-2" class="w-3.5 h-3.5 text-violet-500"></i>
+                        <span>موعد التسليم: ${escapeHtml(formattedDate)}</span>
+                    </span>
+                    <span class="tabular-nums font-latin text-[11px] opacity-80">${escapeHtml(item.due)}</span>
+                </div>
+            </article>
+        `;
+    }).join('');
+
+    refreshIcons();
+}
+
+function openAssignmentModal(editAssignment = null) {
+    if (!state.isAdmin) {
+        showToast('يرجى تفعيل وضع المشرف أولاً.', 'warning');
+        return;
+    }
+
+    const titleEl = document.getElementById('assignment-modal-title');
+    const idEl = document.getElementById('assign-edit-id');
+    const nameEl = document.getElementById('assign-title');
+    const subjectEl = document.getElementById('assign-subject');
+    const dueEl = document.getElementById('assign-due');
+    const priorityEl = document.getElementById('assign-priority');
+    const notesEl = document.getElementById('assign-notes');
+
+    if (editAssignment) {
+        if (titleEl) titleEl.textContent = 'تعديل الواجب أو المشروع';
+        if (idEl) idEl.value = String(editAssignment.id);
+        if (nameEl) nameEl.value = editAssignment.title;
+        if (subjectEl) subjectEl.value = editAssignment.subject;
+        if (dueEl) dueEl.value = editAssignment.due;
+        if (priorityEl) priorityEl.value = editAssignment.priority;
+        if (notesEl) notesEl.value = editAssignment.notes || '';
+    } else {
+        if (titleEl) titleEl.textContent = 'إضافة واجب أو مشروع';
+        if (idEl) idEl.value = '';
+        if (nameEl) nameEl.value = '';
+        if (subjectEl) subjectEl.value = '';
+        if (dueEl) dueEl.value = getLocalDateKey();
+        if (priorityEl) priorityEl.value = 'medium';
+        if (notesEl) notesEl.value = '';
+    }
+
+    openModal('assignment-modal');
+    window.setTimeout(() => nameEl?.focus(), 60);
+}
+
+function handleAssignmentFormSubmit(event) {
+    event.preventDefault();
+    if (!state.isAdmin) return;
+
+    const editIdRaw = document.getElementById('assign-edit-id')?.value || '';
+    const title = (document.getElementById('assign-title')?.value || '').trim();
+    const subject = (document.getElementById('assign-subject')?.value || '').trim();
+    const due = (document.getElementById('assign-due')?.value || '').trim();
+    const priorityRaw = document.getElementById('assign-priority')?.value || 'medium';
+    const priority = PRIORITY_META[priorityRaw] ? priorityRaw : 'medium';
+    const notes = (document.getElementById('assign-notes')?.value || '').trim();
+
+    if (!title || !subject || !due) {
+        showToast('يرجى ملء جميع الحقول المطلوبة.', 'error');
+        return;
+    }
+
+    if (editIdRaw) {
+        const editId = Number(editIdRaw);
+        const index = state.assignments.findIndex((item) => Number(item.id) === editId);
+        if (index !== -1) {
+            state.assignments[index] = { id: editId, title, subject, due, priority, notes };
+            showToast('تم تحديث الواجب بنجاح.', 'success');
+        }
+    } else {
+        const newId = getNextId(state.assignments, 100);
+        state.assignments.push({ id: newId, title, subject, due, priority, notes });
+        showToast('تمت إضافة الواجب بنجاح.', 'success');
+    }
+
+    saveData();
+    closeModal('assignment-modal');
+    renderDashboard();
+    renderAssignments();
+}
+
+function handleDeleteAssignment(assignmentId) {
+    if (!state.isAdmin) return;
+    const item = state.assignments.find((entry) => Number(entry.id) === Number(assignmentId));
+    if (!item) return;
+    const confirmed = window.confirm(`هل أنت متأكد من حذف "${item.title}"؟`);
+    if (!confirmed) return;
+
+    state.assignments = state.assignments.filter((entry) => Number(entry.id) !== Number(assignmentId));
+    saveData();
+    renderDashboard();
+    renderAssignments();
+    showToast('تم حذف الواجب بنجاح.', 'info');
+}
+
+/* ==========================================================================
+   Event Wiring & Initialization
+   ========================================================================== */
+
+function bindEvents() {
+    // Primary navigation tabs (desktop + mobile)
+    document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const tab = btn.getAttribute('data-tab');
+            if (tab) switchTab(tab);
+        });
+    });
+
+    // Quick switch-tab buttons in Dashboard KPIs & headers
+    document.querySelectorAll('[data-switch-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const tab = btn.getAttribute('data-switch-tab');
+            if (tab) switchTab(tab);
+        });
+    });
+
+    // Theme toggles
+    document.getElementById('theme-toggle-desktop')?.addEventListener('click', toggleTheme);
+    document.getElementById('theme-toggle-mobile')?.addEventListener('click', toggleTheme);
+
+    // Admin login / logout buttons
+    document.getElementById('sidebar-admin-btn')?.addEventListener('click', handleAdminButtonClick);
+    document.getElementById('mobile-admin-btn')?.addEventListener('click', handleAdminButtonClick);
+    document.getElementById('admin-login-form')?.addEventListener('submit', handleAdminLoginSubmit);
+
+    // Reset defaults buttons (sidebar + schedule toolbar)
+    document.querySelectorAll('[data-action="reset-defaults"]').forEach((btn) => {
+        btn.addEventListener('click', handleResetDefaults);
+    });
+
+    // Refresh inspirational AI quote
+    document.getElementById('refresh-quote-btn')?.addEventListener('click', () => {
+        renderQuote(true);
+    });
+
+    // Schedule day filter tabs (delegated)
+    document.getElementById('day-filter-tabs')?.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-day-filter]');
+        if (!btn) return;
+        state.selectedDay = btn.getAttribute('data-day-filter') || 'all';
+        renderSchedule();
+    });
+
+    // Schedule view mode toggles
+    document.getElementById('schedule-view-cards')?.addEventListener('click', () => {
+        state.scheduleView = 'cards';
+        renderSchedule();
+    });
+    document.getElementById('schedule-view-table')?.addEventListener('click', () => {
+        state.scheduleView = 'table';
+        renderSchedule();
+    });
+
+    // Add buttons & forms
+    document.getElementById('add-lecture-btn')?.addEventListener('click', () => openLectureModal(null));
+    document.getElementById('lecture-form')?.addEventListener('submit', handleLectureFormSubmit);
+    document.getElementById('add-assignment-btn')?.addEventListener('click', () => openAssignmentModal(null));
+    document.getElementById('assignment-form')?.addEventListener('submit', handleAssignmentFormSubmit);
+
+    // Delegated Edit/Delete for Lectures
+    document.getElementById('schedule-list')?.addEventListener('click', (event) => {
+        const editBtn = event.target.closest('[data-edit-lecture]');
+        if (editBtn) {
+            const id = Number(editBtn.getAttribute('data-edit-lecture'));
+            const lecture = state.lectures.find((item) => Number(item.id) === id);
+            if (lecture) openLectureModal(lecture);
+            return;
+        }
+        const deleteBtn = event.target.closest('[data-delete-lecture]');
+        if (deleteBtn) {
+            const id = Number(deleteBtn.getAttribute('data-delete-lecture'));
+            handleDeleteLecture(id);
+        }
+    });
+
+    // Delegated Edit/Delete for Assignments
+    document.getElementById('assignments-list')?.addEventListener('click', (event) => {
+        const editBtn = event.target.closest('[data-edit-assignment]');
+        if (editBtn) {
+            const id = Number(editBtn.getAttribute('data-edit-assignment'));
+            const assignment = state.assignments.find((item) => Number(item.id) === id);
+            if (assignment) openAssignmentModal(assignment);
+            return;
+        }
+        const deleteBtn = event.target.closest('[data-delete-assignment]');
+        if (deleteBtn) {
+            const id = Number(deleteBtn.getAttribute('data-delete-assignment'));
+            handleDeleteAssignment(id);
+        }
+    });
+
+    // Assignment filters
+    document.getElementById('assignment-search')?.addEventListener('input', (event) => {
+        state.filters.search = event.target.value || '';
+        renderAssignments();
+    });
+    document.getElementById('assignment-subject-filter')?.addEventListener('change', (event) => {
+        state.filters.subject = event.target.value || 'all';
+        renderAssignments();
+    });
+    document.getElementById('assignment-priority-filter')?.addEventListener('change', (event) => {
+        state.filters.priority = event.target.value || 'all';
+        renderAssignments();
+    });
+
+    // Modal close buttons
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const modalId = btn.getAttribute('data-close-modal');
+            if (modalId) closeModal(modalId);
+        });
+    });
+
+    // Backdrop click closes modal
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+        backdrop.addEventListener('click', (event) => {
+            if (event.target === backdrop) {
+                const modalId = backdrop.getAttribute('data-modal') || backdrop.id;
+                if (modalId) closeModal(modalId);
+            }
+        });
+    });
+
+    // Escape key closes open modals
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            closeAllModals();
+        }
+    });
+}
+
+function renderAll() {
+    renderDashboard();
+    renderSchedule();
+    renderAssignments();
+    updateAdminUI();
+    refreshIcons();
+}
+
+function init() {
+    initTheme();
+    loadLocalData();
+    state.quoteIndex = Math.floor(Math.random() * AI_QUOTES.length);
+    bindEvents();
+    renderAll();
+    switchTab('dashboard');
+
+    // Refresh live lecture status periodically
+    window.setInterval(() => {
+        if (state.activeTab === 'dashboard') {
+            renderDashboard();
+        } else if (state.activeTab === 'schedule') {
+            renderSchedule();
+        }
+    }, 60000);
+
+    initOptionalFirebaseSync();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+} else {
+    init();
+}

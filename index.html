@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="منصة طلبة هندسة تقنيات الذكاء الاصطناعي في الجامعة الإسلامية — المرحلة الأولى، الدراسة الصباحية، جدول المحاضرات والواجبات والمشاريع.">
+  <title>منصة طلبة هندسة الذكاء الاصطناعي | الجامعة الإسلامية</title>
+  <link rel="icon" type="image/jpeg" href="assets/images/ai-dept-logo.jpg">
+
+  <!-- Google Fonts: Tajawal (Arabic) + Plus Jakarta Sans & Inter (Latin / Numerals) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Tajawal', 'Plus Jakarta Sans', 'Inter', 'sans-serif'],
+            latin: ['Plus Jakarta Sans', 'Inter', 'sans-serif']
+          },
+          colors: {
+            obsidian: {
+              950: '#07090f',
+              900: '#0f1320',
+              800: '#151b2e'
+            },
+            royal: {
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8'
+            },
+            ai: {
+              violet: '#7c3aed',
+              cyan: '#06b6d4',
+              gold: '#f59e0b',
+              amber: '#d97706'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Custom Academic Royal Tech Stylesheet -->
+  <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body class="min-h-screen antialiased selection:bg-blue-600/30 selection:text-blue-200">
+  <div class="flex min-h-screen flex-col lg:flex-row">
+
+    <!-- ====================================================================
+         DESKTOP SIDEBAR (lg+)
+         ==================================================================== -->
+    <aside class="glass-sidebar hidden lg:flex lg:w-80 lg:flex-col lg:fixed lg:inset-y-0 lg:right-0 z-30">
+      <!-- Brand Header with Dual Academic Crests -->
+      <div class="p-6 border-b border-slate-200/70 dark:border-slate-800/80">
+        <div class="flex items-center gap-3 mb-4">
+          <div class="flex items-center -space-x-2 space-x-reverse shrink-0">
+            <img
+              src="assets/images/islamic-university-logo.jpg"
+              alt="شعار الجامعة الإسلامية"
+              class="crest-img w-12 h-12 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+            >
+            <img
+              src="assets/images/ai-dept-logo.jpg"
+              alt="شعار قسم هندسة تقنيات الذكاء الاصطناعي"
+              class="crest-img w-12 h-12 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+            >
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-base font-extrabold tracking-tight text-slate-900 dark:text-white leading-snug">
+              منصة هندسة الذكاء الاصطناعي
+            </h1>
+            <p class="text-xs font-medium text-amber-700 dark:text-amber-300/90 mt-0.5 leading-snug">
+              الجامعة الإسلامية • قسم هندسة تقنيات الذكاء الاصطناعي
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-blue-500/10 dark:bg-blue-500/10 border border-blue-500/20 px-3 py-2 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+          <span class="flex items-center gap-1.5">
+            <i data-lucide="graduation-cap" class="w-3.5 h-3.5 text-amber-500 shrink-0"></i>
+            المرحلة الأولى • الصباحي
+          </span>
+          <span class="font-latin tabular-nums text-slate-600 dark:text-slate-300">2026-2027</span>
+        </div>
+      </div>
+
+      <!-- Primary Desktop Navigation (STRICTLY 3 TABS) -->
+      <nav id="desktop-nav" class="flex-1 p-4 space-y-2 overflow-y-auto" aria-label="التنقل الرئيسي">
+        <p class="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          الأقسام الرئيسية
+        </p>
+
+        <button type="button" class="nav-item active" data-tab="dashboard" aria-current="page">
+          <span class="flex items-center gap-3">
+            <i data-lucide="layout-dashboard" class="nav-icon w-5 h-5"></i>
+            <span>لوحة التحكم الرئيسية</span>
+          </span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="schedule">
+          <span class="flex items-center gap-3">
+            <i data-lucide="calendar-days" class="nav-icon w-5 h-5"></i>
+            <span>جدول المحاضرات</span>
+          </span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="assignments">
+          <span class="flex items-center gap-3">
+            <i data-lucide="clipboard-list" class="nav-icon w-5 h-5"></i>
+            <span>الواجبات والمشاريع</span>
+          </span>
+          <span
+            id="sidebar-assignments-badge"
+            class="tabular-nums inline-flex items-center justify-center min-w-[1.65rem] h-6 px-2 rounded-full text-xs font-bold bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25"
+          >0</span>
+        </button>
+      </nav>
+
+      <!-- Sidebar Footer Controls -->
+      <div class="p-4 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
+        <button
+          type="button"
+          id="theme-toggle-desktop"
+          class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/70 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/60 transition"
+        >
+          <span class="flex items-center gap-2.5">
+            <span class="icon-when-dark text-amber-400"><i data-lucide="sun" class="w-4 h-4"></i></span>
+            <span class="icon-when-light text-blue-600"><i data-lucide="moon" class="w-4 h-4"></i></span>
+            <span id="theme-label">الوضع النهاري</span>
+          </span>
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-400"></i>
+        </button>
+
+        <button
+          type="button"
+          id="sidebar-admin-btn"
+          class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-800/60 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200/80 dark:border-slate-700/60 transition"
+        >
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="shield-check" class="w-4 h-4 text-amber-500"></i>
+            <span id="sidebar-admin-label">دخول المشرف</span>
+          </span>
+          <i data-lucide="lock" class="w-3.5 h-3.5 text-slate-400"></i>
+        </button>
+
+        <button
+          type="button"
+          data-action="reset-defaults"
+          class="admin-only w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 transition"
+        >
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>استعادة البيانات الافتراضية</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ====================================================================
+         MOBILE & TABLET TOP HEADER (< lg)
+         ==================================================================== -->
+    <header class="glass-header sticky top-0 z-30 lg:hidden px-4 py-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="flex items-center -space-x-2 space-x-reverse shrink-0">
+            <img
+              src="assets/images/islamic-university-logo.jpg"
+              alt="شعار الجامعة الإسلامية"
+              class="crest-img w-9 h-9 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+            >
+            <img
+              src="assets/images/ai-dept-logo.jpg"
+              alt="شعار قسم هندسة تقنيات الذكاء الاصطناعي"
+              class="crest-img w-9 h-9 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+            >
+          </div>
+          <div class="min-w-0">
+            <p class="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+              منصة هندسة الذكاء الاصطناعي
+            </p>
+            <p id="mobile-date" class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate tabular-nums">
+              الجامعة الإسلامية • المرحلة الأولى
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            id="theme-toggle-mobile"
+            aria-label="تبديل مظهر الموقع"
+            class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 transition"
+          >
+            <span class="icon-when-dark text-amber-400"><i data-lucide="sun" class="w-4 h-4"></i></span>
+            <span class="icon-when-light text-blue-600"><i data-lucide="moon" class="w-4 h-4"></i></span>
+          </button>
+
+          <button
+            type="button"
+            id="mobile-admin-btn"
+            class="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 transition"
+          >
+            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-amber-500"></i>
+            <span id="mobile-admin-label">مشرف</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ====================================================================
+         MAIN CONTENT AREA
+         ==================================================================== -->
+    <main class="flex-1 lg:mr-80 min-w-0 flex flex-col">
+      <div class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 space-y-6">
+
+        <!-- ================================================================
+             TAB 1: DASHBOARD (#tab-dashboard)
+             ================================================================ -->
+        <section id="tab-dashboard" class="tab-panel space-y-6" aria-label="لوحة التحكم الرئيسية">
+
+          <!-- Welcome Hero Banner with Official Dual Crest Lockup -->
+          <div class="hero-banner p-6 sm:p-8">
+            <div class="hero-neural-grid" aria-hidden="true"></div>
+            <div class="hero-orb hero-orb-blue" aria-hidden="true"></div>
+            <div class="hero-orb hero-orb-violet" aria-hidden="true"></div>
+            <div class="hero-orb hero-orb-gold" aria-hidden="true"></div>
+
+            <div class="relative z-10 flex flex-col gap-6">
+              <!-- Top Meta Badges Row -->
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <span
+                    id="current-date-badge"
+                    class="tabular-nums inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-blue-600/10 dark:bg-blue-500/15 text-blue-700 dark:text-blue-200 border border-blue-500/25"
+                  >
+                    <i data-lucide="calendar" class="w-3.5 h-3.5 text-blue-500 dark:text-cyan-400"></i>
+                    <span>جاري تحميل التاريخ...</span>
+                  </span>
+
+                  <span
+                    id="mode-status-badge"
+                    class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-300/60 dark:border-white/15"
+                  >
+                    <i data-lucide="user-check" class="w-3.5 h-3.5 text-cyan-500"></i>
+                    <span>وضع الطالب</span>
+                  </span>
+                </div>
+
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                  <span>المرحلة الأولى • الدراسة الصباحية • العام الدراسي 2026-2027</span>
+                </span>
+              </div>
+
+              <!-- Crest Lockup + Academic Title -->
+              <div class="flex flex-col md:flex-row md:items-center gap-5">
+                <div class="flex items-center gap-3 shrink-0">
+                  <div class="crest-frame">
+                    <img
+                      src="assets/images/islamic-university-logo.jpg"
+                      alt="شعار الجامعة الإسلامية"
+                      class="crest-img w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+                    >
+                  </div>
+                  <div class="w-px h-11 bg-gradient-to-b from-transparent via-amber-400/60 to-transparent" aria-hidden="true"></div>
+                  <div class="crest-frame">
+                    <img
+                      src="assets/images/ai-dept-logo.jpg"
+                      alt="شعار قسم هندسة تقنيات الذكاء الاصطناعي"
+                      class="crest-img w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+                    >
+                  </div>
+                </div>
+
+                <div class="space-y-1.5 min-w-0">
+                  <h2 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white leading-tight">
+                    منصة هندسة الذكاء الاصطناعي
+                  </h2>
+                  <p class="text-sm sm:text-base font-bold text-blue-700 dark:text-cyan-300">
+                    الجامعة الإسلامية • قسم هندسة تقنيات الذكاء الاصطناعي
+                  </p>
+                  <p class="font-latin text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 tracking-wide">
+                    The Islamic University &bull; Dept. of AI Eng. Technologies
+                  </p>
+                </div>
+              </div>
+
+              <!-- AI Inspiration Strip -->
+              <div class="flex items-start sm:items-center justify-between gap-3 rounded-2xl bg-white/75 dark:bg-slate-900/60 border border-slate-200/80 dark:border-blue-500/20 px-4 py-3 backdrop-blur-md">
+                <div class="flex items-start sm:items-center gap-3 min-w-0">
+                  <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 text-white shrink-0 shadow-sm">
+                    <i data-lucide="cpu" class="w-4 h-4"></i>
+                  </span>
+                  <p id="ai-quote-text" class="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 leading-relaxed">
+                    الذكاء الاصطناعي هو الكهرباء الجديدة؛ استمر في التعلم والتجربة لتصنع الفارق.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  id="refresh-quote-btn"
+                  title="اقتباس آخر"
+                  aria-label="تحديث الاقتباس التحفيزي"
+                  class="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-cyan-300 hover:bg-blue-500/10 transition"
+                >
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3 Academic KPI Cards -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+
+            <!-- KPI 1: Next / Live Lecture -->
+            <article class="glass-card card-interactive rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden">
+              <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-l from-blue-600 via-cyan-500 to-blue-400"></div>
+              <div class="flex items-center justify-between gap-2 mb-4">
+                <span class="text-xs font-bold text-slate-500 dark:text-slate-400">المحاضرة القادمة</span>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                  <i data-lucide="radio" class="w-4 h-4"></i>
+                </span>
+              </div>
+              <div id="dash-next-lecture" class="tabular-nums space-y-2 min-h-[5.5rem] flex flex-col justify-center">
+                <p class="text-sm text-slate-500 dark:text-slate-400">جاري فحص جدول المحاضرات...</p>
+              </div>
+            </article>
+
+            <!-- KPI 2: Assignments & Projects -->
+            <article class="glass-card card-interactive rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden">
+              <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-l from-violet-600 via-indigo-500 to-blue-500"></div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="text-xs font-bold text-slate-500 dark:text-slate-400">الواجبات والمشاريع</span>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                  <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+                </span>
+              </div>
+
+              <div class="space-y-2.5">
+                <div class="flex items-baseline gap-2">
+                  <span id="dash-assignments-count" class="tabular-nums text-4xl font-black text-slate-900 dark:text-white">0</span>
+                  <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">واجب ومشروع مسجّل</span>
+                </div>
+                <div id="dash-high-priority" class="tabular-nums text-xs font-bold text-rose-600 dark:text-rose-300">
+                  0 بأولوية عالية
+                </div>
+              </div>
+
+              <div class="pt-4 mt-4 border-t border-slate-200/70 dark:border-slate-800/80">
+                <button
+                  type="button"
+                  data-switch-tab="assignments"
+                  class="inline-flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300 hover:text-violet-500 transition"
+                >
+                  <span>الانتقال إلى الواجبات والمشاريع</span>
+                  <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </article>
+
+            <!-- KPI 3: Weekly Lectures Load -->
+            <article class="glass-card card-interactive rounded-2xl p-5 flex flex-col justify-between relative overflow-hidden">
+              <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-l from-amber-500 via-cyan-500 to-blue-600"></div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="text-xs font-bold text-slate-500 dark:text-slate-400">مواد ومحاضرات الأسبوع</span>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                  <i data-lucide="layers" class="w-4 h-4"></i>
+                </span>
+              </div>
+
+              <div class="space-y-2.5">
+                <div class="flex items-baseline gap-2">
+                  <span id="dash-weekly-lectures" class="tabular-nums text-4xl font-black text-slate-900 dark:text-white">0</span>
+                  <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">محاضرة أسبوعياً</span>
+                </div>
+                <div id="dash-weekly-breakdown" class="tabular-nums text-xs font-medium text-slate-600 dark:text-slate-300 leading-relaxed">
+                  نظري • عملي • 8 مواد دراسية
+                </div>
+              </div>
+
+              <div class="pt-4 mt-4 border-t border-slate-200/70 dark:border-slate-800/80">
+                <button
+                  type="button"
+                  data-switch-tab="schedule"
+                  class="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 dark:text-cyan-300 hover:text-blue-500 transition"
+                >
+                  <span>استعراض جدول المحاضرات</span>
+                  <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Today's Snapshot Grid -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+
+            <!-- Today's Lectures Panel -->
+            <div class="glass-card rounded-2xl p-5 sm:p-6 xl:col-span-7 flex flex-col">
+              <div class="flex items-center justify-between gap-3 mb-5">
+                <div class="flex items-center gap-3">
+                  <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400">
+                    <i data-lucide="calendar-clock" class="w-5 h-5"></i>
+                  </span>
+                  <div>
+                    <h3 class="text-base font-extrabold text-slate-900 dark:text-white">محاضرات اليوم</h3>
+                    <p id="dash-today-label" class="text-xs font-medium text-slate-500 dark:text-slate-400">الجدول الدراسي لليوم الحالي</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-switch-tab="schedule"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 transition"
+                >
+                  <span>الجدول الكامل</span>
+                  <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <div id="dash-today-lectures" class="space-y-3 flex-1"></div>
+            </div>
+
+            <!-- Upcoming Assignments Panel -->
+            <div class="glass-card rounded-2xl p-5 sm:p-6 xl:col-span-5 flex flex-col">
+              <div class="flex items-center justify-between gap-3 mb-5">
+                <div class="flex items-center gap-3">
+                  <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-violet-600/15 text-violet-600 dark:text-violet-400">
+                    <i data-lucide="alarm-clock" class="w-5 h-5"></i>
+                  </span>
+                  <div>
+                    <h3 class="text-base font-extrabold text-slate-900 dark:text-white">أقرب الواجبات والمشاريع</h3>
+                    <p class="text-xs font-medium text-slate-500 dark:text-slate-400">مرتبة حسب أقرب موعد تسليم</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-switch-tab="assignments"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-violet-700 dark:text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition"
+                >
+                  <span>عرض الكل</span>
+                  <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+
+              <div id="dash-urgent-assignments" class="space-y-3 flex-1"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             TAB 2: SCHEDULE (#tab-schedule)
+             ================================================================ -->
+        <section id="tab-schedule" class="tab-panel hidden space-y-6" aria-label="جدول المحاضرات">
+
+          <!-- Schedule Header & Toolbar -->
+          <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div>
+              <h2 class="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
+                <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md">
+                  <i data-lucide="calendar-days" class="w-5 h-5"></i>
+                </span>
+                <span>جدول المحاضرات الأسبوعي</span>
+              </h2>
+              <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                المرحلة الأولى • الدراسة الصباحية • أيام الدوام من السبت إلى الأربعاء
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <!-- View Mode Toggle -->
+              <div class="view-toggle-group" role="group" aria-label="تبديل نمط عرض الجدول">
+                <button
+                  type="button"
+                  id="schedule-view-cards"
+                  data-schedule-view="cards"
+                  class="view-toggle-btn active"
+                  aria-pressed="true"
+                >
+                  <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                  <span>بطاقات</span>
+                </button>
+                <button
+                  type="button"
+                  id="schedule-view-table"
+                  data-schedule-view="table"
+                  class="view-toggle-btn"
+                  aria-pressed="false"
+                >
+                  <i data-lucide="table-2" class="w-4 h-4"></i>
+                  <span>جدول مضغوط</span>
+                </button>
+              </div>
+
+              <!-- Admin-Only Schedule Controls -->
+              <button
+                type="button"
+                id="add-lecture-btn"
+                class="admin-only inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-l from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 shadow-md shadow-blue-600/25 transition"
+              >
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>إضافة محاضرة</span>
+              </button>
+
+              <button
+                type="button"
+                id="reset-defaults-btn"
+                data-action="reset-defaults"
+                class="admin-only inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-amber-800 dark:text-amber-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 transition"
+              >
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                <span>استعادة الافتراضي</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Day Filter Tabs + Type Legend -->
+          <div class="glass-card rounded-2xl p-4 space-y-3">
+            <div
+              id="day-filter-tabs"
+              class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"
+              role="tablist"
+              aria-label="تصفية الجدول حسب اليوم"
+            ></div>
+
+            <div class="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-200/70 dark:border-slate-800/80 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+                محاضرة نظري
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-violet-500"></span>
+                مختبر / عملي
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                استراحة الصلاة
+              </span>
+            </div>
+          </div>
+
+          <!-- Schedule Output Container (Cards or Compact Table rendered by app.js) -->
+          <div id="schedule-list" class="space-y-6"></div>
+        </section>
+
+        <!-- ================================================================
+             TAB 3: ASSIGNMENTS & PROJECTS (#tab-assignments)
+             ================================================================ -->
+        <section id="tab-assignments" class="tab-panel hidden space-y-6" aria-label="الواجبات والمشاريع">
+
+          <!-- Assignments Header -->
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <div class="flex flex-wrap items-center gap-3">
+                <h2 class="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
+                  <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-violet-600 to-blue-600 text-white shadow-md">
+                    <i data-lucide="clipboard-list" class="w-5 h-5"></i>
+                  </span>
+                  <span>الواجبات والمشاريع</span>
+                </h2>
+                <span
+                  id="assignments-count-badge"
+                  class="tabular-nums inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25"
+                >0 واجب</span>
+              </div>
+              <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                متابعة جميع التقارير المختبرية والمشاريع والتمارين ومواعيد تسليمها
+              </p>
+            </div>
+
+            <button
+              type="button"
+              id="add-assignment-btn"
+              class="admin-only inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-l from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 shadow-md shadow-violet-600/25 transition shrink-0"
+            >
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>إضافة واجب</span>
+            </button>
+          </div>
+
+          <!-- Clean Filter & Search Toolbar (Subject + Priority + Live Search ONLY) -->
+          <div class="glass-card rounded-2xl p-4">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <!-- Live Search -->
+              <div class="md:col-span-5 relative">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input
+                  type="search"
+                  id="assignment-search"
+                  class="portal-input pr-10"
+                  placeholder="ابحث بالعنوان، المادة، أو الملاحظات..."
+                  aria-label="البحث في الواجبات والمشاريع"
+                >
+              </div>
+
+              <!-- Subject Filter -->
+              <div class="md:col-span-4">
+                <select
+                  id="assignment-subject-filter"
+                  class="portal-input"
+                  aria-label="تصفية حسب المادة الدراسية"
+                >
+                  <option value="all">جميع المواد</option>
+                </select>
+              </div>
+
+              <!-- Priority Filter -->
+              <div class="md:col-span-3">
+                <select
+                  id="assignment-priority-filter"
+                  class="portal-input"
+                  aria-label="تصفية حسب الأولوية"
+                >
+                  <option value="all">جميع الأولويات</option>
+                  <option value="high">أولوية عالية</option>
+                  <option value="medium">أولوية متوسطة</option>
+                  <option value="low">أولوية منخفضة</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Assignments Cards Container -->
+          <div id="assignments-list" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+        </section>
+
+      </div>
+
+      <!-- ==================================================================
+           SUBTLE ACADEMIC FOOTER WITH DUAL CRESTS
+           ================================================================== -->
+      <footer class="mt-auto border-t border-slate-200/70 dark:border-slate-800/80 px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:pb-6">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right">
+          <div class="flex items-center gap-3">
+            <div class="flex items-center -space-x-1.5 space-x-reverse shrink-0">
+              <img
+                src="assets/images/islamic-university-logo.jpg"
+                alt="شعار الجامعة الإسلامية"
+                class="crest-img w-8 h-8 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+              >
+              <img
+                src="assets/images/ai-dept-logo.jpg"
+                alt="شعار قسم هندسة تقنيات الذكاء الاصطناعي"
+                class="crest-img w-8 h-8 rounded-full object-cover bg-white p-0.5 ring-2 ring-amber-400/50 shadow-md"
+              >
+            </div>
+            <div>
+              <p class="text-xs font-bold text-slate-700 dark:text-slate-200">
+                الجامعة الإسلامية • قسم هندسة تقنيات الذكاء الاصطناعي
+              </p>
+              <p class="font-latin text-[11px] text-slate-500 dark:text-slate-400">
+                The Islamic University &bull; Dept. of AI Eng. Technologies
+              </p>
+            </div>
+          </div>
+
+          <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+            المرحلة الأولى • الدراسة الصباحية • العام الدراسي 2026-2027
+          </p>
+        </div>
+      </footer>
+    </main>
+
+    <!-- ====================================================================
+         MOBILE BOTTOM NAVIGATION (STRICTLY 3 TABS, < lg)
+         ==================================================================== -->
+    <nav
+      id="mobile-nav"
+      class="glass-bottom-nav fixed bottom-0 inset-x-0 z-30 lg:hidden px-3 py-1.5"
+      aria-label="التنقل السريع للجوال"
+    >
+      <div class="grid grid-cols-3 gap-1.5 max-w-md mx-auto">
+        <button type="button" class="mobile-nav-item active" data-tab="dashboard" aria-current="page">
+          <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+          <span>الرئيسية</span>
+        </button>
+
+        <button type="button" class="mobile-nav-item" data-tab="schedule">
+          <i data-lucide="calendar-days" class="w-5 h-5"></i>
+          <span>المحاضرات</span>
+        </button>
+
+        <button type="button" class="mobile-nav-item" data-tab="assignments">
+          <span class="relative inline-flex">
+            <i data-lucide="clipboard-list" class="w-5 h-5"></i>
+            <span
+              id="mobile-assignments-badge"
+              class="tabular-nums absolute -top-1.5 -left-2.5 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full text-[10px] font-extrabold bg-violet-600 text-white inline-flex items-center justify-center"
+            >0</span>
+          </span>
+          <span>الواجبات</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Shared Datalist for Stage 1 Subjects Autocomplete -->
+  <datalist id="stage-one-subjects-list">
+    <option value="Digital Logic (المنطق الرقمي)"></option>
+    <option value="Fundamentals of Programming (أساسيات البرمجة)"></option>
+    <option value="Introduction to AI (مقدمة في الذكاء الاصطناعي)"></option>
+    <option value="DC Circuit Analysis (تحليل دوائر التيار المستمر)"></option>
+    <option value="Mathematics I (الرياضيات I)"></option>
+    <option value="English Language I (اللغة الإنجليزية I)"></option>
+    <option value="Islamic Thought I (الفكر الإسلامي I)"></option>
+    <option value="Democracy &amp; Human Rights (الديمقراطية وحقوق الإنسان)"></option>
+  </datalist>
+
+  <!-- ======================================================================
+       MODAL 1: ADD / EDIT LECTURE (#lecture-modal)
+       ====================================================================== -->
+  <div
+    id="lecture-modal"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="lecture-modal-title"
+    data-modal="lecture-modal"
+  >
+    <div class="modal-panel">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200/80 dark:border-slate-800">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400">
+            <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+          </span>
+          <h3 id="lecture-modal-title" class="text-base font-extrabold text-slate-900 dark:text-white">
+            إضافة محاضرة جديدة
+          </h3>
+        </div>
+        <button
+          type="button"
+          data-close-modal="lecture-modal"
+          aria-label="إغلاق نافذة المحاضرة"
+          class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="lecture-form" class="p-6 space-y-4">
+        <input type="hidden" id="lec-edit-id" value="">
+
+        <div>
+          <label for="lec-subject" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            اسم المادة / المحاضرة <span class="text-rose-500">*</span>
+          </label>
+          <input
+            type="text"
+            id="lec-subject"
+            list="stage-one-subjects-list"
+            required
+            class="portal-input"
+            placeholder="مثال: Digital Logic - المنطق الرقمي"
+          >
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="lec-day" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              اليوم <span class="text-rose-500">*</span>
+            </label>
+            <select id="lec-day" required class="portal-input">
+              <option value="السبت">السبت</option>
+              <option value="الأحد">الأحد</option>
+              <option value="الاثنين">الاثنين</option>
+              <option value="الثلاثاء">الثلاثاء</option>
+              <option value="الأربعاء">الأربعاء</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="lec-type" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              نوع المحاضرة <span class="text-rose-500">*</span>
+            </label>
+            <select id="lec-type" required class="portal-input">
+              <option value="نظري">نظري</option>
+              <option value="عملي">عملي</option>
+              <option value="استراحة">استراحة</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="lec-start" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              وقت البداية <span class="text-rose-500">*</span>
+            </label>
+            <input type="time" id="lec-start" required value="08:30" class="portal-input tabular-nums">
+          </div>
+
+          <div>
+            <label for="lec-end" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              وقت النهاية <span class="text-rose-500">*</span>
+            </label>
+            <input type="time" id="lec-end" required value="10:30" class="portal-input tabular-nums">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="lec-room" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              القاعة / المختبر
+            </label>
+            <input type="text" id="lec-room" class="portal-input" placeholder="مثال: Hall 12 أو Lab 14">
+          </div>
+
+          <div>
+            <label for="lec-prof" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              الأستاذ المحاضر
+            </label>
+            <input type="text" id="lec-prof" class="portal-input" placeholder="مثال: Dr. Ahmed Nasser">
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200/80 dark:border-slate-800">
+          <button
+            type="button"
+            data-close-modal="lecture-modal"
+            class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+          >
+            إلغاء
+          </button>
+          <button
+            type="submit"
+            id="lec-submit-btn"
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-blue-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 shadow-md shadow-blue-600/25 transition"
+          >
+            <i data-lucide="save" class="w-4 h-4"></i>
+            <span>حفظ المحاضرة</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 2: ADD / EDIT ASSIGNMENT (#assignment-modal)
+       ====================================================================== -->
+  <div
+    id="assignment-modal"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="assignment-modal-title"
+    data-modal="assignment-modal"
+  >
+    <div class="modal-panel">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200/80 dark:border-slate-800">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-violet-600/15 text-violet-600 dark:text-violet-400">
+            <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+          </span>
+          <h3 id="assignment-modal-title" class="text-base font-extrabold text-slate-900 dark:text-white">
+            إضافة واجب أو مشروع
+          </h3>
+        </div>
+        <button
+          type="button"
+          data-close-modal="assignment-modal"
+          aria-label="إغلاق نافذة الواجب"
+          class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="assignment-form" class="p-6 space-y-4">
+        <input type="hidden" id="assign-edit-id" value="">
+
+        <div>
+          <label for="assign-title" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            عنوان الواجب أو المشروع <span class="text-rose-500">*</span>
+          </label>
+          <input
+            type="text"
+            id="assign-title"
+            required
+            class="portal-input"
+            placeholder="مثال: تقرير عملي البوابات المنطقية"
+          >
+        </div>
+
+        <div>
+          <label for="assign-subject" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            المادة الدراسية <span class="text-rose-500">*</span>
+          </label>
+          <input
+            type="text"
+            id="assign-subject"
+            list="stage-one-subjects-list"
+            required
+            class="portal-input"
+            placeholder="اختر أو اكتب المادة الدراسية"
+          >
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="assign-due" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              تاريخ التسليم <span class="text-rose-500">*</span>
+            </label>
+            <input type="date" id="assign-due" required class="portal-input tabular-nums">
+          </div>
+
+          <div>
+            <label for="assign-priority" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+              الأولوية <span class="text-rose-500">*</span>
+            </label>
+            <select id="assign-priority" required class="portal-input">
+              <option value="high">عالية</option>
+              <option value="medium" selected>متوسطة</option>
+              <option value="low">منخفضة</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="assign-notes" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            ملاحظات وتعليمات التسليم (اختياري)
+          </label>
+          <textarea
+            id="assign-notes"
+            rows="3"
+            class="portal-input resize-none"
+            placeholder="أضف تفاصيل أو ملاحظات مهمة للطلبة حول هذا الواجب..."
+          ></textarea>
+        </div>
+
+        <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200/80 dark:border-slate-800">
+          <button
+            type="button"
+            data-close-modal="assignment-modal"
+            class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+          >
+            إلغاء
+          </button>
+          <button
+            type="submit"
+            id="assign-submit-btn"
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-violet-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 shadow-md shadow-violet-600/25 transition"
+          >
+            <i data-lucide="save" class="w-4 h-4"></i>
+            <span>حفظ الواجب</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 3: ADMIN LOGIN (#admin-login-modal)
+       ====================================================================== -->
+  <div
+    id="admin-login-modal"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="admin-login-title"
+    data-modal="admin-login-modal"
+  >
+    <div class="modal-panel max-w-md">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200/80 dark:border-slate-800">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+          </span>
+          <h3 id="admin-login-title" class="text-base font-extrabold text-slate-900 dark:text-white">
+            تفعيل وضع المشرف
+          </h3>
+        </div>
+        <button
+          type="button"
+          data-close-modal="admin-login-modal"
+          aria-label="إغلاق نافذة تسجيل دخول المشرف"
+          class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="admin-login-form" class="p-6 space-y-4">
+        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+          أدخل رمز المشرف لتفعيل صلاحيات إضافة وتعديل وحذف المحاضرات والواجبات والمشاريع.
+        </p>
+
+        <div>
+          <label for="admin-passcode" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            رمز الدخول
+          </label>
+          <input
+            type="password"
+            id="admin-passcode"
+            required
+            autocomplete="off"
+            dir="ltr"
+            class="portal-input font-latin tracking-widest text-center"
+            placeholder="••••••••"
+          >
+        </div>
+
+        <p
+          id="admin-login-error"
+          class="hidden text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2"
+          role="alert"
+        >
+          رمز الدخول غير صحيح. يرجى المحاولة مرة أخرى.
+        </p>
+
+        <div class="flex items-center justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            data-close-modal="admin-login-modal"
+            class="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+          >
+            إلغاء
+          </button>
+          <button
+            type="submit"
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-amber-500 to-blue-600 hover:from-amber-400 hover:to-blue-500 shadow-md transition"
+          >
+            <i data-lucide="key-round" class="w-4 h-4"></i>
+            <span>تأكيد الدخول</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification Container -->
+  <div
+    id="toast-container"
+    class="fixed bottom-20 lg:bottom-6 left-4 right-4 sm:right-auto sm:left-6 z-50 flex flex-col gap-2.5 pointer-events-none max-w-sm"
+    aria-live="polite"
+  ></div>
+
+  <!-- Main Application ES Module -->
+  <script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

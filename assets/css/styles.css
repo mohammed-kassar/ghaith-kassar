@@ -1,0 +1,768 @@
+/* ==========================================================================
+   منصة طلبة هندسة الذكاء الاصطناعي — الجامعة الإسلامية
+   Academic Royal Tech Design System (Dark Obsidian + Warm Slate Light)
+   ========================================================================== */
+
+:root {
+  /* Light Theme — Crisp Warm Slate & Royal Academic Surfaces */
+  --bg-page: #f4f6fb;
+  --bg-page-accent-1: rgba(37, 99, 235, 0.08);
+  --bg-page-accent-2: rgba(124, 58, 237, 0.07);
+  --bg-page-accent-3: rgba(245, 158, 11, 0.06);
+  --bg-surface: rgba(255, 255, 255, 0.88);
+  --bg-surface-solid: #ffffff;
+  --bg-surface-elevated: #f8fafc;
+  --bg-sidebar: rgba(255, 255, 255, 0.92);
+  --bg-input: #f8fafc;
+  --bg-hover: rgba(37, 99, 235, 0.06);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --border-gold: rgba(217, 119, 6, 0.35);
+
+  --accent-royal: #2563eb;
+  --accent-violet: #7c3aed;
+  --accent-cyan: #06b6d4;
+  --accent-gold: #d97706;
+  --accent-amber: #f59e0b;
+
+  --shadow-card: 0 4px 20px -4px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 14px 32px -8px rgba(37, 99, 235, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+  --shadow-hero: 0 20px 45px -16px rgba(37, 99, 235, 0.16);
+
+  --grid-line: rgba(37, 99, 235, 0.07);
+  --grid-dot: rgba(124, 58, 237, 0.16);
+  --scrollbar-track: #e2e8f0;
+  --scrollbar-thumb: #94a3b8;
+  --scrollbar-thumb-hover: #64748b;
+}
+
+html.dark {
+  /* Dark Theme — Rich Obsidian & Royal Tech Glass */
+  --bg-page: #07090f;
+  --bg-page-accent-1: rgba(37, 99, 235, 0.16);
+  --bg-page-accent-2: rgba(124, 58, 237, 0.14);
+  --bg-page-accent-3: rgba(6, 182, 212, 0.09);
+  --bg-surface: rgba(15, 19, 32, 0.8);
+  --bg-surface-solid: #0f1320;
+  --bg-surface-elevated: #151b2e;
+  --bg-sidebar: rgba(11, 15, 26, 0.9);
+  --bg-input: rgba(10, 14, 24, 0.9);
+  --bg-hover: rgba(59, 130, 246, 0.1);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-strong: rgba(148, 163, 184, 0.22);
+  --border-gold: rgba(245, 158, 11, 0.4);
+
+  --accent-royal: #3b82f6;
+  --accent-violet: #8b5cf6;
+  --accent-cyan: #22d3ee;
+  --accent-gold: #f59e0b;
+  --accent-amber: #fbbf24;
+
+  --shadow-card: 0 8px 28px -8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-card-hover: 0 18px 40px -10px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-hero: 0 24px 60px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --grid-line: rgba(96, 165, 250, 0.08);
+  --grid-dot: rgba(167, 139, 250, 0.22);
+  --scrollbar-track: #0b0f1a;
+  --scrollbar-thumb: #263148;
+  --scrollbar-thumb-hover: #3b4b6b;
+}
+
+/* ==========================================================================
+   Base & Typography
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: 'Tajawal', 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  background-image:
+    radial-gradient(ellipse 65% 45% at 85% 0%, var(--bg-page-accent-1), transparent 70%),
+    radial-gradient(ellipse 55% 40% at 10% 10%, var(--bg-page-accent-2), transparent 65%),
+    radial-gradient(ellipse 45% 35% at 50% 100%, var(--bg-page-accent-3), transparent 70%);
+  background-attachment: fixed;
+  transition: background-color 0.25s ease, color 0.25s ease;
+  overflow-x: hidden;
+}
+
+.font-latin {
+  font-family: 'Plus Jakarta Sans', 'Inter', 'Tajawal', sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Admin-only Visibility Contract */
+body:not(.is-admin) .admin-only {
+  display: none !important;
+}
+
+/* Accessible Focus Rings */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+/* Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==========================================================================
+   Surfaces, Glassmorphism & Academic Crests
+   ========================================================================== */
+
+.glass-sidebar {
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.glass-header {
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.glass-bottom-nav {
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 1px solid var(--border-subtle);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.glass-card {
+  background: var(--bg-surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.22s ease,
+              border-color 0.22s ease,
+              background-color 0.22s ease;
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: rgba(59, 130, 246, 0.32);
+}
+
+/* Academic Crest Framing */
+.crest-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.crest-frame:hover {
+  transform: scale(1.04);
+}
+
+.crest-img {
+  border-radius: 9999px;
+  object-fit: cover;
+  background-color: #ffffff;
+  padding: 2px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18), 0 0 0 2px rgba(251, 191, 36, 0.5);
+  transition: box-shadow 0.25s ease, transform 0.25s ease;
+}
+
+.crest-img:hover {
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.3), 0 0 0 2.5px rgba(251, 191, 36, 0.8);
+}
+
+/* ==========================================================================
+   Hero Banner with Neural / Geometric Engineering Grid
+   ========================================================================== */
+
+.hero-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-hero);
+  background:
+    linear-gradient(135deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(239, 246, 255, 0.95) 55%,
+      rgba(245, 243, 255, 0.94) 100%);
+}
+
+html.dark .hero-banner {
+  border-color: rgba(96, 165, 250, 0.2);
+  background:
+    linear-gradient(135deg,
+      rgba(15, 22, 42, 0.96) 0%,
+      rgba(18, 25, 52, 0.94) 50%,
+      rgba(24, 18, 48, 0.95) 100%);
+}
+
+.hero-neural-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px),
+    radial-gradient(circle at 1px 1px, var(--grid-dot) 1.2px, transparent 0);
+  background-size: 36px 36px, 36px 36px, 36px 36px;
+  mask-image: radial-gradient(ellipse 85% 85% at 30% 25%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 85% at 30% 25%, #000 35%, transparent 100%);
+}
+
+.hero-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(64px);
+  pointer-events: none;
+  opacity: 0.45;
+}
+
+html.dark .hero-orb {
+  opacity: 0.35;
+}
+
+.hero-orb-blue {
+  width: 260px;
+  height: 260px;
+  top: -90px;
+  left: -40px;
+  background: #2563eb;
+}
+
+.hero-orb-violet {
+  width: 220px;
+  height: 220px;
+  bottom: -90px;
+  right: 12%;
+  background: #7c3aed;
+}
+
+.hero-orb-gold {
+  width: 170px;
+  height: 170px;
+  top: -50px;
+  right: -30px;
+  background: #f59e0b;
+  opacity: 0.2;
+}
+
+/* ==========================================================================
+   Navigation Items (Desktop Sidebar & Mobile Bottom Bar)
+   ========================================================================== */
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0.78rem 1rem;
+  border-radius: 0.9rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: right;
+}
+
+.nav-item:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.nav-item.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, #2563eb 0%, #5b21b6 100%);
+  border-color: rgba(147, 197, 253, 0.28);
+  box-shadow: 0 10px 22px -8px rgba(37, 99, 235, 0.55);
+}
+
+.nav-item.active .nav-icon {
+  color: #fde68a;
+}
+
+.nav-item.active #sidebar-assignments-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.mobile-nav-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.55rem 0.4rem;
+  border-radius: 0.85rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.15s ease;
+}
+
+.mobile-nav-item.active {
+  color: var(--accent-royal);
+  background: rgba(37, 99, 235, 0.1);
+}
+
+html.dark .mobile-nav-item.active {
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.mobile-nav-item.active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 28px;
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #2563eb, #7c3aed, #f59e0b);
+}
+
+/* ==========================================================================
+   Tabs, Filter Pills & View Toggles
+   ========================================================================== */
+
+.tab-panel:not(.hidden) {
+  animation: fadeSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.day-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+  padding: 0.55rem 1rem;
+  border-radius: 0.85rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.day-tab:hover {
+  color: var(--text-primary);
+  border-color: rgba(59, 130, 246, 0.35);
+  background: var(--bg-hover);
+}
+
+.day-tab.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, #2563eb 0%, #6d28d9 100%);
+  border-color: transparent;
+  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.55);
+}
+
+.view-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem;
+  border-radius: 0.85rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.view-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.65rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.view-toggle-btn:hover {
+  color: var(--text-primary);
+}
+
+.view-toggle-btn.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, #2563eb, #4f46e5);
+  box-shadow: 0 4px 12px -3px rgba(37, 99, 235, 0.45);
+}
+
+/* ==========================================================================
+   Form Inputs & Controls
+   ========================================================================== */
+
+.portal-input {
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.8rem;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+.portal-input::placeholder {
+  color: var(--text-muted);
+}
+
+.portal-input:focus {
+  outline: none;
+  border-color: var(--accent-royal);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+}
+
+html.dark .portal-input option {
+  background-color: #0f1320;
+  color: #f1f5f9;
+}
+
+/* ==========================================================================
+   Semantic Academic Badges & Live Pulse
+   ========================================================================== */
+
+.badge-theory {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+html.dark .badge-theory {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.badge-practical {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6d28d9;
+  border: 1px solid rgba(124, 58, 237, 0.25);
+}
+
+html.dark .badge-practical {
+  background: rgba(139, 92, 246, 0.18);
+  color: #c4b5fd;
+  border-color: rgba(139, 92, 246, 0.34);
+}
+
+.badge-break {
+  background: rgba(245, 158, 11, 0.13);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+html.dark .badge-break {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.badge-priority-high {
+  background: rgba(244, 63, 94, 0.12);
+  color: #be123c;
+  border: 1px solid rgba(244, 63, 94, 0.26);
+}
+
+html.dark .badge-priority-high {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+.badge-priority-medium {
+  background: rgba(245, 158, 11, 0.13);
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+html.dark .badge-priority-medium {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.badge-priority-low {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border: 1px solid rgba(16, 185, 129, 0.26);
+}
+
+html.dark .badge-priority-low {
+  background: rgba(16, 185, 129, 0.15);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+/* Pulsing Live Indicator for Ongoing Lecture */
+.live-pulse-dot {
+  position: relative;
+  display: inline-flex;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background-color: #10b981;
+}
+
+.live-pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background-color: rgba(16, 185, 129, 0.55);
+  animation: livePulse 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes livePulse {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.9;
+  }
+  75%, 100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+/* ==========================================================================
+   Compact Weekly Schedule Table
+   ========================================================================== */
+
+.schedule-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 1.15rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.schedule-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 0.88rem;
+}
+
+.schedule-table thead th {
+  padding: 0.9rem 1rem;
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: var(--bg-surface-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.schedule-table tbody tr {
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color 0.16s ease;
+}
+
+.schedule-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.schedule-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.schedule-table tbody td {
+  padding: 0.85rem 1rem;
+  vertical-align: middle;
+}
+
+/* ==========================================================================
+   Admin State Styling
+   ========================================================================== */
+
+body.is-admin #sidebar-admin-btn,
+body.is-admin #mobile-admin-btn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.12);
+  color: #f59e0b;
+}
+
+html:not(.dark) body.is-admin #sidebar-admin-btn,
+html:not(.dark) body.is-admin #mobile-admin-btn {
+  color: #b45309;
+}
+
+/* ==========================================================================
+   Modals & Toasts
+   ========================================================================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(4, 7, 15, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.modal-backdrop.hidden {
+  display: none;
+}
+
+.modal-panel {
+  width: 100%;
+  max-width: 32rem;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 1.35rem;
+  background: var(--bg-surface-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.6);
+  animation: modalPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-item {
+  pointer-events: auto;
+  animation: toastIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Theme Icon Switching (works cleanly alongside JS label updates) */
+html.dark .icon-when-dark {
+  display: inline-flex;
+}
+html.dark .icon-when-light {
+  display: none;
+}
+html:not(.dark) .icon-when-dark {
+  display: none;
+}
+html:not(.dark) .icon-when-light {
+  display: inline-flex;
+}
+
+/* Empty State Styling */
+.empty-state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2.5rem 1.5rem;
+  border-radius: 1.15rem;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+}
+
+/* Reduced Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
