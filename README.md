@@ -15,7 +15,7 @@
 
 **بالعربية:** بوابة طلابية أكاديمية ثنائية الهوية (تصميم عربي RTL عصري باستخدام Tailwind CSS وخط Tajawal/Plus Jakarta Sans وأيقونات Lucide) مخصصة لطلبة قسم هندسة تقنيات الذكاء الاصطناعي في الجامعة الإسلامية — المرحلة الأولى، الدراسة الصباحية (2026–2027).
 
-**In English:** A modern RTL Arabic student portal built with HTML5, Tailwind CSS (CDN), Lucide Icons, and vanilla ES modules for first-stage morning-study students in the Department of AI Engineering Technologies at The Islamic University (2026–2027).
+**In English:** A modern RTL Arabic student portal built with HTML5, self-hosted static Tailwind CSS, pinned local Lucide Icons, and vanilla ES modules for first-stage morning-study students in the Department of AI Engineering Technologies at The Islamic University (2026–2027).
 
 ---
 
@@ -27,7 +27,7 @@
   3. **الواجبات والمشاريع | Assignments & Projects:** عرض جميع الواجبات والمشاريع مع أدوات تصفية حسب **المادة الدراسية**، و**الأولوية** (عالية / متوسطة / منخفضة)، و**البحث الفوري**، بالإضافة إلى عدّادات زمنية نسبية لمواعيد التسليم.
 - **وضع المشرف | Admin Mode (CRUD):** تسجيل دخول للمشرف يتيح إضافة وتعديل وحذف المحاضرات والواجبات والمشاريع مباشرة من الواجهة، مع خيار استعادة البيانات الافتراضية.
 - **المظهر الليلي والنهاري | Dark & Light Theme:** يدعم التبديل السلس بين الوضع الداكن (الافتراضي) والفاتح مع حفظ الاختيار.
-- **تخزين محلي ومزامنة سحابية اختيارية | Persistence & Optional Cloud Sync:** حفظ البيانات محلياً عبر `localStorage` مع دعم اختياري للمزامنة عبر **Firebase Firestore** عند تعريف `window.__firebase_config`، ويعمل بدون أخطاء على الاستضافة الثابتة (localhost / GitHub Pages).
+- **تخزين محلي آمن | Local Persistence:** حفظ البيانات محلياً عبر `localStorage` مع التحقق من صحة البيانات وحدود الحجم، ويعمل بدون أخطاء على الاستضافة الثابتة (localhost / GitHub Pages).
 - **تصميم متجاوب | Fully Responsive:** واجهة متكاملة للهواتف والأجهزة اللوحية والحواسيب المكتبية مع شعارَي الجامعة والقسم.
 
 ---
@@ -41,7 +41,10 @@ e:\gg\
 ├── .gitignore                           # الملفات والمجلدات المستبعدة من Git
 └── assets/
     ├── css/
+    │   ├── tailwind.min.css             # ملف Tailwind CSS الثابت المستضاف محلياً
     │   └── styles.css                   # التنسيقات المخصصة والثيمات والتأثيرات البصرية
+    ├── vendor/
+    │   └── lucide.min.js                # أيقونات Lucide بإصدار مثبت (0.475.0)
     ├── js/
     │   ├── data.js                      # البيانات الافتراضية (المواد، المحاضرات، الواجبات، الاقتباسات)
     │   └── app.js                       # منطق التطبيق، إدارة الحالة، CRUD، والتخزين
@@ -95,12 +98,21 @@ npx serve .
 
 ---
 
+## التحصينات الأمنية | Security Hardening
+
+- **سياسة أمان المحتوى (CSP):** تفعيل وسم `<meta http-equiv="Content-Security-Policy">` صارم (`script-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`) مع `<meta name="referrer" content="no-referrer">`.
+- **أصول محلية بدون سكربتات خارجية:** استبدال سكربتات الـ CDN الخارجية غير المثبتة بملف `assets/css/tailwind.min.css` مبني محلياً ونسخة مثبتة محلياً من `lucide.min.js` (v0.475.0).
+- **الحماية من XSS والتحقق من المدخلات:** ترميز جميع النصوص المعروضة عبر `escapeHtml()`، إضافة `maxlength` على جميع الحقول، قصّ وتنظيف النصوص وإزالة محارف التحكم، والتحقق من صيغ الوقت (`HH:MM`) والتاريخ (`YYYY-MM-DD`) وفرض حد أقصى لعدد العناصر وحجم التخزين المحلي (`localStorage`).
+- **تحصين وضع المشرف المحلي:** إزالة الرمز النصي الصريح واستبداله ببصمة `SHA-256` مملّحة (`ADMIN_PASSCODE_SALT` + `ADMIN_PASSCODE_HASH`) مع مقارنة بزمن ثابت وقفل مؤقت (60 ثانية بعد 5 محاولات خاطئة).
+- **إزالة مزامنة Firestore غير المصادقة:** حذف الاستيراد الخارجي الاختياري غير المحمي بمصادقة. في حال الرغبة بإضافة مزامنة سحابية مشتركة مستقبلاً، يُنصح باستخدام مصادقة خادم حقيقية (مثل Firebase Auth) مع قواعد أمان (Security Rules) صارمة.
+
+---
+
 ## ملاحظات تقنية | Notes
 
-- رمز وضع المشرف الافتراضي معرّف داخل `assets/js/data.js` (`ADMIN_PASSCODE`).
+- التحقق من وضع المشرف المحلي يتم عبر بصمة `SHA-256` مملّحة في `assets/js/data.js` (`ADMIN_PASSCODE_SALT` و`ADMIN_PASSCODE_HASH`)، والتعديلات تُحفظ محلياً على الجهاز فقط.
 - يتم حفظ التعديلات المحلية في `localStorage` تحت المفتاح `iu_ai_portal_v1` وحالة المظهر تحت `iu_ai_portal_theme`.
-- للمزامنة الاختيارية مع Firebase Firestore، يمكن تعريف `window.__firebase_config` قبل تحميل `assets/js/app.js`.
-- تم استبعاد مجلد `New folder/` من التحكم بالإصدارات عبر `.gitignore`.
+- تم استبعاد مجلدي `New folder/` و`.vscode/` من التحكم بالإصدارات عبر `.gitignore`.
 
 ---
 

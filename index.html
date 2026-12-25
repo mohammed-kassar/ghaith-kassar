@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
   <meta name="description" content="منصة طلبة هندسة تقنيات الذكاء الاصطناعي في الجامعة الإسلامية — المرحلة الأولى، الدراسة الصباحية، جدول المحاضرات والواجبات والمشاريع.">
   <title>منصة طلبة هندسة الذكاء الاصطناعي | الجامعة الإسلامية</title>
   <link rel="icon" type="image/jpeg" href="assets/images/ai-dept-logo.jpg">
@@ -12,42 +14,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
 
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Tajawal', 'Plus Jakarta Sans', 'Inter', 'sans-serif'],
-            latin: ['Plus Jakarta Sans', 'Inter', 'sans-serif']
-          },
-          colors: {
-            obsidian: {
-              950: '#07090f',
-              900: '#0f1320',
-              800: '#151b2e'
-            },
-            royal: {
-              500: '#3b82f6',
-              600: '#2563eb',
-              700: '#1d4ed8'
-            },
-            ai: {
-              violet: '#7c3aed',
-              cyan: '#06b6d4',
-              gold: '#f59e0b',
-              amber: '#d97706'
-            }
-          }
-        }
-      }
-    };
-  </script>
-
-  <!-- Lucide Icons CDN -->
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Self-Hosted Static Tailwind CSS -->
+  <link rel="stylesheet" href="assets/css/tailwind.min.css">
 
   <!-- Custom Academic Royal Tech Stylesheet -->
   <link rel="stylesheet" href="assets/css/styles.css">
@@ -591,6 +559,7 @@
                 <input
                   type="search"
                   id="assignment-search"
+                  maxlength="100"
                   class="portal-input pr-10"
                   placeholder="ابحث بالعنوان، المادة، أو الملاحظات..."
                   aria-label="البحث في الواجبات والمشاريع"
@@ -753,6 +722,7 @@
             id="lec-subject"
             list="stage-one-subjects-list"
             required
+            maxlength="120"
             class="portal-input"
             placeholder="مثال: Digital Logic - المنطق الرقمي"
           >
@@ -805,14 +775,14 @@
             <label for="lec-room" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
               القاعة / المختبر
             </label>
-            <input type="text" id="lec-room" class="portal-input" placeholder="مثال: Hall 12 أو Lab 14">
+            <input type="text" id="lec-room" maxlength="60" class="portal-input" placeholder="مثال: Hall 12 أو Lab 14">
           </div>
 
           <div>
             <label for="lec-prof" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
               الأستاذ المحاضر
             </label>
-            <input type="text" id="lec-prof" class="portal-input" placeholder="مثال: Dr. Ahmed Nasser">
+            <input type="text" id="lec-prof" maxlength="80" class="portal-input" placeholder="مثال: Dr. Ahmed Nasser">
           </div>
         </div>
 
@@ -879,6 +849,7 @@
             type="text"
             id="assign-title"
             required
+            maxlength="140"
             class="portal-input"
             placeholder="مثال: تقرير عملي البوابات المنطقية"
           >
@@ -893,6 +864,7 @@
             id="assign-subject"
             list="stage-one-subjects-list"
             required
+            maxlength="120"
             class="portal-input"
             placeholder="اختر أو اكتب المادة الدراسية"
           >
@@ -925,6 +897,7 @@
           <textarea
             id="assign-notes"
             rows="3"
+            maxlength="600"
             class="portal-input resize-none"
             placeholder="أضف تفاصيل أو ملاحظات مهمة للطلبة حول هذا الواجب..."
           ></textarea>
@@ -985,6 +958,9 @@
       <form id="admin-login-form" class="p-6 space-y-4">
         <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
           أدخل رمز المشرف لتفعيل صلاحيات إضافة وتعديل وحذف المحاضرات والواجبات والمشاريع.
+          <span class="block mt-1 text-[11px] font-semibold text-amber-600 dark:text-amber-300/90">
+            ملاحظة: تُحفظ التعديلات محلياً على هذا الجهاز فقط.
+          </span>
         </p>
 
         <div>
@@ -995,6 +971,7 @@
             type="password"
             id="admin-passcode"
             required
+            maxlength="64"
             autocomplete="off"
             dir="ltr"
             class="portal-input font-latin tracking-widest text-center"
@@ -1036,6 +1013,9 @@
     class="fixed bottom-20 lg:bottom-6 left-4 right-4 sm:right-auto sm:left-6 z-50 flex flex-col gap-2.5 pointer-events-none max-w-sm"
     aria-live="polite"
   ></div>
+
+  <!-- Self-Hosted Pinned Lucide Icons (v0.475.0) -->
+  <script src="assets/vendor/lucide.min.js" defer></script>
 
   <!-- Main Application ES Module -->
   <script type="module" src="assets/js/app.js"></script>

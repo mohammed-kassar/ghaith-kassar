@@ -672,6 +672,10 @@ html:not(.dark) body.is-admin #mobile-admin-btn {
    Modals & Toasts
    ========================================================================== */
 
+body.modal-open {
+  overflow: hidden;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -726,6 +730,12 @@ html:not(.dark) body.is-admin #mobile-admin-btn {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+.toast-leaving {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  opacity: 0;
+  transform: translateY(8px);
 }
 
 /* Theme Icon Switching (works cleanly alongside JS label updates) */

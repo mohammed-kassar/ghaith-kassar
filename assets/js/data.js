@@ -1,4 +1,5 @@
-export const ADMIN_PASSCODE = "AI2026";
+export const ADMIN_PASSCODE_SALT = "iu-ai-portal-2026::";
+export const ADMIN_PASSCODE_HASH = "811f0336c4fa3df55e7096f2ce3f5811a90a5f680e299e6c30b94aebac694274";
 
 export const DAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء'];
 

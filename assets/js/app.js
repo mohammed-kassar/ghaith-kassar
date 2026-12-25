@@ -1,5 +1,6 @@
 import {
-    ADMIN_PASSCODE,
+    ADMIN_PASSCODE_SALT,
+    ADMIN_PASSCODE_HASH,
     DAYS,
     AI_QUOTES,
     STAGE_ONE_SUBJECTS,
@@ -9,6 +10,14 @@ import {
 
 const STORAGE_KEY = 'iu_ai_portal_v1';
 const THEME_KEY = 'iu_ai_portal_theme';
+
+const MAX_LECTURES = 100;
+const MAX_ASSIGNMENTS = 100;
+const MAX_STORAGE_BYTES = 200000;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const ADMIN_MAX_ATTEMPTS = 5;
+const ADMIN_LOCKOUT_MS = 60000;
 
 const DAY_INDEX_TO_AR = {
     0: 'الأحد',
@@ -47,12 +56,127 @@ const state = {
     quoteIndex: 0
 };
 
-let firestoreRef = null;
-let firestoreApi = null;
+let failedAdminAttempts = 0;
+let adminLockoutUntil = 0;
 
 /* ==========================================================================
    Utility & Security Helpers
    ========================================================================== */
+
+function sanitizeText(value, maxLen, allowNewlines = false) {
+    if (value === null || value === undefined) return '';
+    let str = String(value);
+    if (allowNewlines) {
+        str = str.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+    } else {
+        str = str.replace(/[\u0000-\u001F\u007F]/g, ' ');
+    }
+    return str.trim().slice(0, maxLen);
+}
+
+function isValidTime(timeStr) {
+    return typeof timeStr === 'string' && TIME_RE.test(timeStr.trim());
+}
+
+function isValidDate(dateStr) {
+    if (typeof dateStr !== 'string') return false;
+    const trimmed = dateStr.trim();
+    if (!DATE_RE.test(trimmed)) return false;
+    const [y, m, d] = trimmed.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+function timingSafeEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    const maxLen = Math.max(a.length, b.length);
+    let diff = a.length ^ b.length;
+    for (let i = 0; i < maxLen; i += 1) {
+        const ca = i < a.length ? a.charCodeAt(i) : 0;
+        const cb = i < b.length ? b.charCodeAt(i) : 0;
+        diff |= ca ^ cb;
+    }
+    return diff === 0;
+}
+
+function sha256Fallback(ascii) {
+    function rightRotate(value, amount) {
+        return (value >>> amount) | (value << (32 - amount));
+    }
+    const maxWord = Math.pow(2, 32);
+    const bytes = Array.from(new TextEncoder().encode(ascii));
+    const bitLen = bytes.length * 8;
+    const words = [];
+    const hash = [];
+    const k = [];
+    let primeCounter = 0;
+    const isComposite = {};
+    for (let candidate = 2; primeCounter < 64; candidate += 1) {
+        if (!isComposite[candidate]) {
+            for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+            hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+            k[primeCounter] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+            primeCounter += 1;
+        }
+    }
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    const highBits = Math.floor(bitLen / maxWord);
+    const lowBits = bitLen >>> 0;
+    for (let i = 3; i >= 0; i -= 1) bytes.push((highBits >>> (i * 8)) & 0xff);
+    for (let i = 3; i >= 0; i -= 1) bytes.push((lowBits >>> (i * 8)) & 0xff);
+
+    for (let i = 0; i < bytes.length; i += 4) {
+        words.push(((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0);
+    }
+    const h = hash.slice(0, 8);
+    const w = new Array(64);
+    for (let j = 0; j < words.length; j += 16) {
+        for (let i = 0; i < 16; i += 1) w[i] = words[j + i];
+        for (let i = 16; i < 64; i += 1) {
+            const s0 = rightRotate(w[i - 15], 7) ^ rightRotate(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+            const s1 = rightRotate(w[i - 2], 17) ^ rightRotate(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+        }
+        let [a, b, c, d, e, f, g, hh] = h;
+        for (let i = 0; i < 64; i += 1) {
+            const S1 = rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25);
+            const ch = (e & f) ^ (~e & g);
+            const temp1 = (hh + S1 + ch + k[i] + w[i]) | 0;
+            const S0 = rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const temp2 = (S0 + maj) | 0;
+            hh = g;
+            g = f;
+            f = e;
+            e = (d + temp1) | 0;
+            d = c;
+            c = b;
+            b = a;
+            a = (temp1 + temp2) | 0;
+        }
+        h[0] = (h[0] + a) | 0;
+        h[1] = (h[1] + b) | 0;
+        h[2] = (h[2] + c) | 0;
+        h[3] = (h[3] + d) | 0;
+        h[4] = (h[4] + e) | 0;
+        h[5] = (h[5] + f) | 0;
+        h[6] = (h[6] + g) | 0;
+        h[7] = (h[7] + hh) | 0;
+    }
+    return h.map((val) => (val >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+async function sha256Hex(text) {
+    if (window.crypto && window.crypto.subtle && typeof window.crypto.subtle.digest === 'function') {
+        const data = new TextEncoder().encode(text);
+        const buffer = await window.crypto.subtle.digest('SHA-256', data);
+        return Array.from(new Uint8Array(buffer))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('');
+    }
+    return sha256Fallback(text);
+}
 
 function escapeHtml(value) {
     if (value === null || value === undefined) return '';
@@ -207,14 +331,20 @@ function getNextId(items, startBase = 100) {
 function normalizeLecture(raw, fallbackId) {
     if (!raw || typeof raw !== 'object') return null;
     const validType = TYPE_META[raw.type] ? raw.type : 'نظري';
+    let start = isValidTime(raw.start) ? raw.start.trim() : '08:30';
+    let end = isValidTime(raw.end) ? raw.end.trim() : '09:30';
+    if (timeToMinutes(end) <= timeToMinutes(start)) {
+        start = '08:30';
+        end = '09:30';
+    }
     return {
-        id: Number(raw.id) || fallbackId,
+        id: Number.isFinite(Number(raw.id)) && Number(raw.id) > 0 ? Math.floor(Number(raw.id)) : fallbackId,
         day: DAYS.includes(raw.day) ? raw.day : DAYS[0],
-        subject: String(raw.subject || '').trim() || 'محاضرة بدون عنوان',
-        start: String(raw.start || '08:30').trim(),
-        end: String(raw.end || '09:30').trim(),
-        room: String(raw.room || '-').trim() || '-',
-        prof: String(raw.prof || '-').trim() || '-',
+        subject: sanitizeText(raw.subject, 120) || 'محاضرة بدون عنوان',
+        start,
+        end,
+        room: sanitizeText(raw.room, 60) || '-',
+        prof: sanitizeText(raw.prof, 80) || '-',
         type: validType
     };
 }
@@ -222,13 +352,14 @@ function normalizeLecture(raw, fallbackId) {
 function normalizeAssignment(raw, fallbackId) {
     if (!raw || typeof raw !== 'object') return null;
     const validPriority = PRIORITY_META[raw.priority] ? raw.priority : 'medium';
+    const due = isValidDate(raw.due) ? raw.due.trim() : getLocalDateKey();
     return {
-        id: Number(raw.id) || fallbackId,
-        title: String(raw.title || '').trim() || 'واجب بدون عنوان',
-        subject: String(raw.subject || '').trim() || 'عام',
-        due: String(raw.due || getLocalDateKey()).trim(),
+        id: Number.isFinite(Number(raw.id)) && Number(raw.id) > 0 ? Math.floor(Number(raw.id)) : fallbackId,
+        title: sanitizeText(raw.title, 140) || 'واجب بدون عنوان',
+        subject: sanitizeText(raw.subject, 120) || 'عام',
+        due,
         priority: validPriority,
-        notes: String(raw.notes || '').trim()
+        notes: sanitizeText(raw.notes, 600, true)
     };
 }
 
@@ -301,15 +432,13 @@ function showToast(message, type = 'info') {
     refreshIcons();
 
     window.setTimeout(() => {
-        toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateY(8px)';
+        toast.classList.add('toast-leaving');
         window.setTimeout(() => toast.remove(), 260);
     }, 3200);
 }
 
 /* ==========================================================================
-   Persistence (localStorage + optional Firebase Firestore)
+   Persistence (localStorage)
    ========================================================================== */
 
 function loadLocalData() {
@@ -320,9 +449,16 @@ function loadLocalData() {
             state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
             return;
         }
+        if (raw.length > MAX_STORAGE_BYTES) {
+            console.warn('Stored payload exceeded safety cap, falling back to defaults.');
+            state.lectures = cloneData(DEFAULT_LECTURES);
+            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+            return;
+        }
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.lectures)) {
             state.lectures = parsed.lectures
+                .slice(0, MAX_LECTURES)
                 .map((item, idx) => normalizeLecture(item, idx + 1))
                 .filter(Boolean);
         } else {
@@ -331,6 +467,7 @@ function loadLocalData() {
 
         if (parsed && Array.isArray(parsed.assignments)) {
             state.assignments = parsed.assignments
+                .slice(0, MAX_ASSIGNMENTS)
                 .map((item, idx) => normalizeAssignment(item, 101 + idx))
                 .filter(Boolean);
         } else {
@@ -345,82 +482,19 @@ function loadLocalData() {
 
 function saveData() {
     const payload = {
-        lectures: state.lectures,
-        assignments: state.assignments,
+        lectures: state.lectures.slice(0, MAX_LECTURES),
+        assignments: state.assignments.slice(0, MAX_ASSIGNMENTS),
         updatedAt: new Date().toISOString()
     };
     try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        const serialized = JSON.stringify(payload);
+        if (serialized.length <= MAX_STORAGE_BYTES) {
+            window.localStorage.setItem(STORAGE_KEY, serialized);
+        } else {
+            showToast('تعذّر الحفظ: تجاوزت البيانات الحد الأقصى المسموح به محلياً.', 'error');
+        }
     } catch (err) {
         console.warn('Failed saving to localStorage:', err);
-    }
-
-    if (firestoreRef && firestoreApi && typeof firestoreApi.setDoc === 'function') {
-        firestoreApi.setDoc(firestoreRef, payload, { merge: true }).catch((err) => {
-            console.warn('Firestore sync skipped:', err);
-        });
-    }
-}
-
-async function initOptionalFirebaseSync() {
-    if (typeof window === 'undefined' || typeof window.__firebase_config === 'undefined') {
-        return;
-    }
-    try {
-        const config = typeof window.__firebase_config === 'string'
-            ? JSON.parse(window.__firebase_config)
-            : window.__firebase_config;
-        if (!config || typeof config !== 'object' || !config.projectId) {
-            return;
-        }
-
-        const appMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js');
-        const fsMod = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js');
-
-        const fbApp = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(config);
-        const db = fsMod.getFirestore(fbApp);
-        const docRef = fsMod.doc(db, 'iu_ai_portal_state', 'main');
-
-        firestoreRef = docRef;
-        firestoreApi = { setDoc: fsMod.setDoc };
-
-        fsMod.onSnapshot(
-            docRef,
-            (snapshot) => {
-                if (!snapshot.exists()) return;
-                const data = snapshot.data();
-                let changed = false;
-                if (Array.isArray(data.lectures)) {
-                    state.lectures = data.lectures
-                        .map((item, idx) => normalizeLecture(item, idx + 1))
-                        .filter(Boolean);
-                    changed = true;
-                }
-                if (Array.isArray(data.assignments)) {
-                    state.assignments = data.assignments
-                        .map((item, idx) => normalizeAssignment(item, 101 + idx))
-                        .filter(Boolean);
-                    changed = true;
-                }
-                if (changed) {
-                    try {
-                        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                            lectures: state.lectures,
-                            assignments: state.assignments,
-                            updatedAt: data.updatedAt || new Date().toISOString()
-                        }));
-                    } catch {
-                        // Ignore storage quota issues during remote sync
-                    }
-                    renderAll();
-                }
-            },
-            (err) => {
-                console.warn('Firestore listener disabled:', err);
-            }
-        );
-    } catch (err) {
-        console.warn('Optional Firebase sync unavailable:', err);
     }
 }
 
@@ -471,7 +545,7 @@ function openModal(modalId) {
     const modal = document.getElementById(modalId);
     if (!modal) return;
     modal.classList.remove('hidden');
-    document.body.style.overflow = 'hidden';
+    document.body.classList.add('modal-open');
     refreshIcons();
 }
 
@@ -481,7 +555,7 @@ function closeModal(modalId) {
     modal.classList.add('hidden');
     const anyOpen = document.querySelector('.modal-backdrop:not(.hidden)');
     if (!anyOpen) {
-        document.body.style.overflow = '';
+        document.body.classList.remove('modal-open');
     }
 }
 
@@ -489,7 +563,7 @@ function closeAllModals() {
     document.querySelectorAll('.modal-backdrop').forEach((modal) => {
         modal.classList.add('hidden');
     });
-    document.body.style.overflow = '';
+    document.body.classList.remove('modal-open');
 }
 
 /* ==========================================================================
@@ -540,25 +614,56 @@ function handleAdminButtonClick() {
     window.setTimeout(() => passInput?.focus(), 60);
 }
 
-function handleAdminLoginSubmit(event) {
+async function handleAdminLoginSubmit(event) {
     event.preventDefault();
     const passInput = document.getElementById('admin-passcode');
     const errorEl = document.getElementById('admin-login-error');
-    const entered = (passInput?.value || '').trim();
+    const now = Date.now();
 
-    if (entered !== ADMIN_PASSCODE) {
-        if (errorEl) errorEl.classList.remove('hidden');
+    if (now < adminLockoutUntil) {
+        const remainingSec = Math.max(1, Math.ceil((adminLockoutUntil - now) / 1000));
+        if (errorEl) {
+            errorEl.textContent = `تم قفل المحاولات مؤقتاً. يرجى الانتظار ${remainingSec} ثانية.`;
+            errorEl.classList.remove('hidden');
+        }
+        return;
+    }
+
+    const entered = sanitizeText(passInput?.value || '', 64);
+    const enteredHash = await sha256Hex(`${ADMIN_PASSCODE_SALT}${entered}`);
+
+    if (!timingSafeEqual(enteredHash, ADMIN_PASSCODE_HASH)) {
+        failedAdminAttempts += 1;
+        if (failedAdminAttempts >= ADMIN_MAX_ATTEMPTS) {
+            adminLockoutUntil = Date.now() + ADMIN_LOCKOUT_MS;
+            failedAdminAttempts = 0;
+            if (errorEl) {
+                errorEl.textContent = 'تم قفل المحاولات مؤقتاً لمدة 60 ثانية بسبب تكرار الإدخال الخاطئ.';
+                errorEl.classList.remove('hidden');
+            }
+        } else {
+            const left = ADMIN_MAX_ATTEMPTS - failedAdminAttempts;
+            if (errorEl) {
+                errorEl.textContent = `رمز الدخول غير صحيح. المحاولات المتبقية: ${left}.`;
+                errorEl.classList.remove('hidden');
+            }
+        }
         passInput?.focus();
         passInput?.select();
         return;
     }
 
-    if (errorEl) errorEl.classList.add('hidden');
+    failedAdminAttempts = 0;
+    adminLockoutUntil = 0;
+    if (errorEl) {
+        errorEl.textContent = 'رمز الدخول غير صحيح. يرجى المحاولة مرة أخرى.';
+        errorEl.classList.add('hidden');
+    }
     state.isAdmin = true;
     closeModal('admin-login-modal');
     updateAdminUI();
     renderAll();
-    showToast('تم تفعيل وضع المشرف بنجاح. يمكنك الآن تعديل الجدول والواجبات.', 'success');
+    showToast('تم تفعيل وضع المشرف بنجاح. التعديلات تُحفظ محلياً على هذا الجهاز.', 'success');
 }
 
 function handleResetDefaults() {
@@ -1287,16 +1392,23 @@ function handleLectureFormSubmit(event) {
     if (!state.isAdmin) return;
 
     const editIdRaw = document.getElementById('lec-edit-id')?.value || '';
-    const subject = (document.getElementById('lec-subject')?.value || '').trim();
-    const day = document.getElementById('lec-day')?.value || DAYS[0];
-    const type = document.getElementById('lec-type')?.value || 'نظري';
+    const subject = sanitizeText(document.getElementById('lec-subject')?.value || '', 120);
+    const dayRaw = document.getElementById('lec-day')?.value || DAYS[0];
+    const day = DAYS.includes(dayRaw) ? dayRaw : DAYS[0];
+    const typeRaw = document.getElementById('lec-type')?.value || 'نظري';
+    const type = TYPE_META[typeRaw] ? typeRaw : 'نظري';
     const start = (document.getElementById('lec-start')?.value || '').trim();
     const end = (document.getElementById('lec-end')?.value || '').trim();
-    const room = (document.getElementById('lec-room')?.value || '').trim() || '-';
-    const prof = (document.getElementById('lec-prof')?.value || '').trim() || '-';
+    const room = sanitizeText(document.getElementById('lec-room')?.value || '', 60) || '-';
+    const prof = sanitizeText(document.getElementById('lec-prof')?.value || '', 80) || '-';
 
     if (!subject || !start || !end) {
         showToast('يرجى ملء جميع الحقول المطلوبة.', 'error');
+        return;
+    }
+
+    if (!isValidTime(start) || !isValidTime(end)) {
+        showToast('صيغة الوقت غير صحيحة. استخدم الصيغة HH:MM.', 'error');
         return;
     }
 
@@ -1313,6 +1425,10 @@ function handleLectureFormSubmit(event) {
             showToast('تم تحديث المحاضرة بنجاح.', 'success');
         }
     } else {
+        if (state.lectures.length >= MAX_LECTURES) {
+            showToast(`تم الوصول إلى الحد الأقصى لعدد المحاضرات (${MAX_LECTURES}).`, 'error');
+            return;
+        }
         const newId = getNextId(state.lectures, 1);
         state.lectures.push({ id: newId, day, subject, start, end, room, prof, type });
         showToast('تمت إضافة المحاضرة إلى الجدول بنجاح.', 'success');
@@ -1530,15 +1646,20 @@ function handleAssignmentFormSubmit(event) {
     if (!state.isAdmin) return;
 
     const editIdRaw = document.getElementById('assign-edit-id')?.value || '';
-    const title = (document.getElementById('assign-title')?.value || '').trim();
-    const subject = (document.getElementById('assign-subject')?.value || '').trim();
+    const title = sanitizeText(document.getElementById('assign-title')?.value || '', 140);
+    const subject = sanitizeText(document.getElementById('assign-subject')?.value || '', 120);
     const due = (document.getElementById('assign-due')?.value || '').trim();
     const priorityRaw = document.getElementById('assign-priority')?.value || 'medium';
     const priority = PRIORITY_META[priorityRaw] ? priorityRaw : 'medium';
-    const notes = (document.getElementById('assign-notes')?.value || '').trim();
+    const notes = sanitizeText(document.getElementById('assign-notes')?.value || '', 600, true);
 
     if (!title || !subject || !due) {
         showToast('يرجى ملء جميع الحقول المطلوبة.', 'error');
+        return;
+    }
+
+    if (!isValidDate(due)) {
+        showToast('تاريخ التسليم غير صالح. استخدم الصيغة YYYY-MM-DD.', 'error');
         return;
     }
 
@@ -1550,6 +1671,10 @@ function handleAssignmentFormSubmit(event) {
             showToast('تم تحديث الواجب بنجاح.', 'success');
         }
     } else {
+        if (state.assignments.length >= MAX_ASSIGNMENTS) {
+            showToast(`تم الوصول إلى الحد الأقصى لعدد الواجبات (${MAX_ASSIGNMENTS}).`, 'error');
+            return;
+        }
         const newId = getNextId(state.assignments, 100);
         state.assignments.push({ id: newId, title, subject, due, priority, notes });
         showToast('تمت إضافة الواجب بنجاح.', 'success');
@@ -1735,8 +1860,6 @@ function init() {
             renderSchedule();
         }
     }, 60000);
-
-    initOptionalFirebaseSync();
 }
 
 if (document.readyState === 'loading') {
