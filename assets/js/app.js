@@ -29,12 +29,6 @@ const DAY_INDEX_TO_AR = {
     6: 'السبت'
 };
 
-const PRIORITY_META = {
-    high: { label: 'أولوية عالية', short: 'عالية', className: 'badge-priority-high', rank: 0 },
-    medium: { label: 'أولوية متوسطة', short: 'متوسطة', className: 'badge-priority-medium', rank: 1 },
-    low: { label: 'أولوية منخفضة', short: 'منخفضة', className: 'badge-priority-low', rank: 2 }
-};
-
 const TYPE_META = {
     'نظري': { label: 'نظري', className: 'badge-theory', icon: 'book-open' },
     'عملي': { label: 'عملي', className: 'badge-practical', icon: 'flask-conical' },
@@ -49,7 +43,7 @@ const state = {
     scheduleView: 'cards',
     filters: {
         subject: 'all',
-        priority: 'all',
+        status: 'all',
         search: ''
     },
     isAdmin: false,
@@ -245,59 +239,74 @@ function getLocalDateKey(date = new Date()) {
     return `${y}-${m}-${d}`;
 }
 
-function getRelativeDueInfo(dueStr) {
-    if (!dueStr) {
-        return { label: 'بدون موعد', className: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/25', diffDays: 9999 };
+function formatCountdownParts(remainingMs) {
+    const totalSeconds = Math.max(0, Math.floor(remainingMs / 1000));
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    const hh = String(hours).padStart(2, '0');
+    const mm = String(minutes).padStart(2, '0');
+    const ss = String(seconds).padStart(2, '0');
+    if (days > 0) {
+        let dayLabel = `${days} يوماً`;
+        if (days === 1) dayLabel = 'يوم واحد';
+        else if (days === 2) dayLabel = 'يومان';
+        else if (days <= 10) dayLabel = `${days} أيام`;
+        return `${dayLabel} و ${hh}:${mm}:${ss}`;
     }
-    const parts = String(dueStr).split('-').map(Number);
-    if (parts.length !== 3 || parts.some(Number.isNaN)) {
-        return { label: String(dueStr), className: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/25', diffDays: 9999 };
-    }
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dueStart = new Date(parts[0], parts[1] - 1, parts[2]);
-    const diffDays = Math.round((dueStart.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24));
+    return `${hh}:${mm}:${ss}`;
+}
 
-    if (diffDays < 0) {
+function getAssignmentDeadlineMs(item) {
+    const dueStr = isValidDate(item?.due) ? item.due.trim() : getLocalDateKey();
+    const timeStr = isValidTime(item?.dueTime) ? item.dueTime.trim() : '23:59';
+    const [y, m, d] = dueStr.split('-').map(Number);
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const sec = timeStr === '23:59' ? 59 : 0;
+    return new Date(y, m - 1, d, hh, mm, sec, 0).getTime();
+}
+
+function getAssignmentDeadlineStatus(item, nowMs = Date.now()) {
+    const deadlineMs = getAssignmentDeadlineMs(item);
+    const remainingMs = deadlineMs - nowMs;
+    if (remainingMs > 0) {
         return {
-            label: 'انتهى الموعد',
-            className: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30',
-            diffDays
-        };
-    }
-    if (diffDays === 0) {
-        return {
-            label: 'اليوم',
-            className: 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/35',
-            diffDays
-        };
-    }
-    if (diffDays === 1) {
-        return {
-            label: 'غداً',
-            className: 'bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30',
-            diffDays
-        };
-    }
-    if (diffDays === 2) {
-        return {
-            label: 'بعد يومين',
-            className: 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30',
-            diffDays
-        };
-    }
-    if (diffDays <= 10) {
-        return {
-            label: `بعد ${diffDays} أيام`,
-            className: 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border border-blue-500/25',
-            diffDays
+            isExpired: false,
+            status: 'active',
+            label: 'لا زال متاحاً',
+            deadlineMs,
+            remainingMs,
+            countdownText: formatCountdownParts(remainingMs)
         };
     }
     return {
-        label: `بعد ${diffDays} يوم`,
-        className: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25',
-        diffDays
+        isExpired: true,
+        status: 'expired',
+        label: 'انتهى موعده',
+        deadlineMs,
+        remainingMs: 0,
+        countdownText: 'انتهى موعده'
     };
+}
+
+function tickAssignmentCountdowns() {
+    const nowMs = Date.now();
+    let expiredTransition = false;
+    document.querySelectorAll('[data-countdown-deadline]').forEach((el) => {
+        const deadlineMs = Number(el.getAttribute('data-countdown-deadline'));
+        if (!Number.isFinite(deadlineMs)) return;
+        const remainingMs = deadlineMs - nowMs;
+        if (remainingMs <= 0) {
+            expiredTransition = true;
+        } else {
+            el.textContent = formatCountdownParts(remainingMs);
+        }
+    });
+    if (expiredTransition) {
+        renderDashboard();
+        renderAssignments();
+    }
 }
 
 function formatDueDateDisplay(dueStr) {
@@ -351,24 +360,20 @@ function normalizeLecture(raw, fallbackId) {
 
 function normalizeAssignment(raw, fallbackId) {
     if (!raw || typeof raw !== 'object') return null;
-    const validPriority = PRIORITY_META[raw.priority] ? raw.priority : 'medium';
     const due = isValidDate(raw.due) ? raw.due.trim() : getLocalDateKey();
+    const dueTime = isValidTime(raw.dueTime) ? raw.dueTime.trim() : '23:59';
     return {
         id: Number.isFinite(Number(raw.id)) && Number(raw.id) > 0 ? Math.floor(Number(raw.id)) : fallbackId,
         title: sanitizeText(raw.title, 140) || 'واجب بدون عنوان',
         subject: sanitizeText(raw.subject, 120) || 'عام',
         due,
-        priority: validPriority,
+        dueTime,
         notes: sanitizeText(raw.notes, 600, true)
     };
 }
 
 function getLectureTypeMeta(type) {
     return TYPE_META[type] || TYPE_META['نظري'];
-}
-
-function getPriorityMeta(priority) {
-    return PRIORITY_META[priority] || PRIORITY_META.medium;
 }
 
 function sortLecturesChronologically(list) {
@@ -383,10 +388,17 @@ function sortLecturesChronologically(list) {
 }
 
 function sortAssignmentsByDue(list) {
+    const nowMs = Date.now();
     return [...list].sort((a, b) => {
-        const cmpDue = String(a.due || '9999-12-31').localeCompare(String(b.due || '9999-12-31'));
-        if (cmpDue !== 0) return cmpDue;
-        return getPriorityMeta(a.priority).rank - getPriorityMeta(b.priority).rank;
+        const statusA = getAssignmentDeadlineStatus(a, nowMs);
+        const statusB = getAssignmentDeadlineStatus(b, nowMs);
+        if (statusA.isExpired !== statusB.isExpired) {
+            return statusA.isExpired ? 1 : -1;
+        }
+        if (!statusA.isExpired) {
+            return statusA.deadlineMs - statusB.deadlineMs;
+        }
+        return statusB.deadlineMs - statusA.deadlineMs;
     });
 }
 
@@ -676,13 +688,13 @@ function handleResetDefaults() {
 
     state.lectures = cloneData(DEFAULT_LECTURES);
     state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
-    state.filters = { subject: 'all', priority: 'all', search: '' };
+    state.filters = { subject: 'all', status: 'all', search: '' };
     state.selectedDay = 'all';
 
     const searchInput = document.getElementById('assignment-search');
-    const prioritySelect = document.getElementById('assignment-priority-filter');
+    const statusSelect = document.getElementById('assignment-status-filter');
     if (searchInput) searchInput.value = '';
-    if (prioritySelect) prioritySelect.value = 'all';
+    if (statusSelect) statusSelect.value = 'all';
 
     saveData();
     renderAll();
@@ -916,19 +928,19 @@ function renderDashboard() {
         }
     }
 
-    // KPI 2: Assignments Count
+    // KPI 2: Assignments Count & Live Active/Expired Breakdown
     const assignCountEl = document.getElementById('dash-assignments-count');
-    const highPriorityEl = document.getElementById('dash-high-priority');
-    const highCount = state.assignments.filter((a) => a.priority === 'high').length;
+    const assignStatusEl = document.getElementById('dash-assignments-status');
+    const nowMs = now.getTime();
+    const activeCount = state.assignments.filter((a) => !getAssignmentDeadlineStatus(a, nowMs).isExpired).length;
+    const expiredCount = state.assignments.length - activeCount;
     if (assignCountEl) assignCountEl.textContent = String(state.assignments.length);
-    if (highPriorityEl) {
-        if (highCount > 0) {
-            highPriorityEl.textContent = `${highCount} بأولوية عالية`;
-            highPriorityEl.className = 'tabular-nums text-xs font-bold text-rose-600 dark:text-rose-300';
-        } else {
-            highPriorityEl.textContent = 'لا توجد واجبات بأولوية عالية';
-            highPriorityEl.className = 'tabular-nums text-xs font-bold text-emerald-600 dark:text-emerald-300';
-        }
+    if (assignStatusEl) {
+        assignStatusEl.innerHTML = `
+            <span class="text-emerald-600 dark:text-emerald-300">${activeCount} لا زال متاحاً</span>
+            <span class="text-slate-400">•</span>
+            <span class="text-rose-600 dark:text-rose-300">${expiredCount} انتهى موعده</span>
+        `;
     }
 
     // KPI 3: Weekly Load
@@ -1045,29 +1057,36 @@ function renderDashboard() {
             `;
         } else {
             urgentEl.innerHTML = upcoming.map((item) => {
-                const prio = getPriorityMeta(item.priority);
-                const dueInfo = getRelativeDueInfo(item.due);
+                const info = getAssignmentDeadlineStatus(item, nowMs);
                 return `
-                    <div class="p-3.5 rounded-xl border border-slate-200/75 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/45 space-y-2">
+                    <div class="p-3.5 rounded-xl border ${info.isExpired ? 'border-rose-500/25 opacity-85' : 'border-slate-200/75 dark:border-slate-800'} bg-slate-50/70 dark:bg-slate-900/45 space-y-2">
                         <div class="flex items-start justify-between gap-2">
                             <h4 class="text-sm font-extrabold text-slate-900 dark:text-white leading-snug">
                                 ${escapeHtml(item.title)}
                             </h4>
-                            <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${prio.className}">
-                                ${escapeHtml(prio.short)}
+                            <span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${info.isExpired ? 'badge-status-expired' : 'badge-status-active'}">
+                                ${info.isExpired ? '' : '<span class="live-pulse-dot"></span>'}
+                                ${escapeHtml(info.label)}
                             </span>
                         </div>
                         <p class="text-xs font-medium text-blue-700 dark:text-cyan-300 truncate">
                             ${escapeHtml(item.subject)}
                         </p>
-                        <div class="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
                             <span class="tabular-nums text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
                                 <i data-lucide="calendar" class="w-3 h-3"></i>
-                                ${escapeHtml(item.due)}
+                                ${escapeHtml(item.due)} • ${escapeHtml(formatTime12h(item.dueTime || '23:59'))}
                             </span>
-                            <span class="tabular-nums inline-flex items-center px-2 py-0.5 rounded-full ${dueInfo.className}">
-                                ${escapeHtml(dueInfo.label)}
-                            </span>
+                            ${info.isExpired ? `
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full badge-status-expired">
+                                    انتهى وقت التسليم
+                                </span>
+                            ` : `
+                                <span class="countdown-pill inline-flex items-center gap-1 px-2 py-0.5 rounded-full tabular-nums">
+                                    <i data-lucide="timer" class="w-3 h-3"></i>
+                                    <span dir="ltr" data-countdown-deadline="${info.deadlineMs}">${escapeHtml(info.countdownText)}</span>
+                                </span>
+                            `}
                         </div>
                     </div>
                 `;
@@ -1487,12 +1506,16 @@ function populateSubjectFilter() {
 function getFilteredAssignments() {
     const query = state.filters.search.trim().toLowerCase();
     const subject = state.filters.subject;
-    const priority = state.filters.priority;
+    const statusFilter = state.filters.status;
+    const nowMs = Date.now();
 
     return sortAssignmentsByDue(
         state.assignments.filter((item) => {
             if (subject !== 'all' && item.subject !== subject) return false;
-            if (priority !== 'all' && item.priority !== priority) return false;
+            if (statusFilter !== 'all') {
+                const info = getAssignmentDeadlineStatus(item, nowMs);
+                if (info.status !== statusFilter) return false;
+            }
             if (query) {
                 const haystack = `${item.title} ${item.subject} ${item.notes || ''}`.toLowerCase();
                 if (!haystack.includes(query)) return false;
@@ -1510,12 +1533,13 @@ function renderAssignments() {
     const countBadge = document.getElementById('assignments-count-badge');
     if (!listEl) return;
 
+    const nowMs = Date.now();
     const filtered = getFilteredAssignments();
     const totalCount = state.assignments.length;
 
     if (countBadge) {
         const isFiltered = state.filters.subject !== 'all'
-            || state.filters.priority !== 'all'
+            || state.filters.status !== 'all'
             || state.filters.search.trim() !== '';
         countBadge.textContent = isFiltered
             ? `${filtered.length} من ${totalCount} واجب`
@@ -1529,7 +1553,7 @@ function renderAssignments() {
                     <i data-lucide="inbox" class="w-6 h-6"></i>
                 </span>
                 <p class="text-sm font-extrabold text-slate-800 dark:text-slate-100">لا توجد واجبات مطابقة لمعايير البحث</p>
-                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">جرّب تغيير المادة الدراسية أو الأولوية أو عبارة البحث.</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">جرّب تغيير المادة الدراسية أو حالة الموعد أو عبارة البحث.</p>
             </div>
         `;
         refreshIcons();
@@ -1537,21 +1561,30 @@ function renderAssignments() {
     }
 
     listEl.innerHTML = filtered.map((item) => {
-        const prio = getPriorityMeta(item.priority);
-        const dueInfo = getRelativeDueInfo(item.due);
+        const info = getAssignmentDeadlineStatus(item, nowMs);
         const formattedDate = formatDueDateDisplay(item.due);
+        const dueTimeFormatted = formatTime12h(item.dueTime || '23:59');
 
         return `
-            <article class="glass-card card-interactive rounded-2xl p-5 flex flex-col gap-3.5 relative overflow-hidden">
+            <article class="glass-card card-interactive rounded-2xl p-5 flex flex-col gap-3.5 relative overflow-hidden ${info.isExpired ? 'border-rose-500/25 opacity-90' : ''}">
                 <div class="flex items-start justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">
-                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${prio.className}">
-                            <i data-lucide="flag" class="w-3 h-3"></i>
-                            ${escapeHtml(prio.label)}
-                        </span>
-                        <span class="tabular-nums inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold ${dueInfo.className}">
-                            ${escapeHtml(dueInfo.label)}
-                        </span>
+                        ${info.isExpired ? `
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold badge-status-expired">
+                                <i data-lucide="timer-off" class="w-3.5 h-3.5"></i>
+                                انتهى موعده
+                            </span>
+                        ` : `
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-extrabold badge-status-active">
+                                <span class="live-pulse-dot"></span>
+                                لا زال متاحاً
+                            </span>
+                            <span class="countdown-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold tabular-nums">
+                                <i data-lucide="timer" class="w-3.5 h-3.5"></i>
+                                <span>متبقي:</span>
+                                <span dir="ltr" data-countdown-deadline="${info.deadlineMs}">${escapeHtml(info.countdownText)}</span>
+                            </span>
+                        `}
                     </div>
 
                     <div class="admin-only inline-flex items-center gap-1 shrink-0">
@@ -1591,12 +1624,12 @@ function renderAssignments() {
                     </p>
                 ` : ''}
 
-                <div class="flex items-center justify-between gap-2 pt-3 mt-auto border-t border-slate-200/70 dark:border-slate-800/80 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-3 mt-auto border-t border-slate-200/70 dark:border-slate-800/80 text-xs font-semibold text-slate-500 dark:text-slate-400">
                     <span class="inline-flex items-center gap-1.5">
                         <i data-lucide="calendar-check-2" class="w-3.5 h-3.5 text-violet-500"></i>
-                        <span>موعد التسليم: ${escapeHtml(formattedDate)}</span>
+                        <span>موعد التسليم: ${escapeHtml(formattedDate)} • ${escapeHtml(dueTimeFormatted)}</span>
                     </span>
-                    <span class="tabular-nums font-latin text-[11px] opacity-80">${escapeHtml(item.due)}</span>
+                    <span class="tabular-nums font-latin text-[11px] opacity-80">${escapeHtml(item.due)} ${escapeHtml(item.dueTime || '23:59')}</span>
                 </div>
             </article>
         `;
@@ -1616,7 +1649,7 @@ function openAssignmentModal(editAssignment = null) {
     const nameEl = document.getElementById('assign-title');
     const subjectEl = document.getElementById('assign-subject');
     const dueEl = document.getElementById('assign-due');
-    const priorityEl = document.getElementById('assign-priority');
+    const dueTimeEl = document.getElementById('assign-due-time');
     const notesEl = document.getElementById('assign-notes');
 
     if (editAssignment) {
@@ -1625,7 +1658,7 @@ function openAssignmentModal(editAssignment = null) {
         if (nameEl) nameEl.value = editAssignment.title;
         if (subjectEl) subjectEl.value = editAssignment.subject;
         if (dueEl) dueEl.value = editAssignment.due;
-        if (priorityEl) priorityEl.value = editAssignment.priority;
+        if (dueTimeEl) dueTimeEl.value = isValidTime(editAssignment.dueTime) ? editAssignment.dueTime : '23:59';
         if (notesEl) notesEl.value = editAssignment.notes || '';
     } else {
         if (titleEl) titleEl.textContent = 'إضافة واجب أو مشروع';
@@ -1633,7 +1666,7 @@ function openAssignmentModal(editAssignment = null) {
         if (nameEl) nameEl.value = '';
         if (subjectEl) subjectEl.value = '';
         if (dueEl) dueEl.value = getLocalDateKey();
-        if (priorityEl) priorityEl.value = 'medium';
+        if (dueTimeEl) dueTimeEl.value = '23:59';
         if (notesEl) notesEl.value = '';
     }
 
@@ -1649,11 +1682,10 @@ function handleAssignmentFormSubmit(event) {
     const title = sanitizeText(document.getElementById('assign-title')?.value || '', 140);
     const subject = sanitizeText(document.getElementById('assign-subject')?.value || '', 120);
     const due = (document.getElementById('assign-due')?.value || '').trim();
-    const priorityRaw = document.getElementById('assign-priority')?.value || 'medium';
-    const priority = PRIORITY_META[priorityRaw] ? priorityRaw : 'medium';
+    const dueTime = (document.getElementById('assign-due-time')?.value || '23:59').trim();
     const notes = sanitizeText(document.getElementById('assign-notes')?.value || '', 600, true);
 
-    if (!title || !subject || !due) {
+    if (!title || !subject || !due || !dueTime) {
         showToast('يرجى ملء جميع الحقول المطلوبة.', 'error');
         return;
     }
@@ -1663,11 +1695,16 @@ function handleAssignmentFormSubmit(event) {
         return;
     }
 
+    if (!isValidTime(dueTime)) {
+        showToast('وقت انتهاء التسليم غير صالح. استخدم الصيغة HH:MM.', 'error');
+        return;
+    }
+
     if (editIdRaw) {
         const editId = Number(editIdRaw);
         const index = state.assignments.findIndex((item) => Number(item.id) === editId);
         if (index !== -1) {
-            state.assignments[index] = { id: editId, title, subject, due, priority, notes };
+            state.assignments[index] = { id: editId, title, subject, due, dueTime, notes };
             showToast('تم تحديث الواجب بنجاح.', 'success');
         }
     } else {
@@ -1676,8 +1713,8 @@ function handleAssignmentFormSubmit(event) {
             return;
         }
         const newId = getNextId(state.assignments, 100);
-        state.assignments.push({ id: newId, title, subject, due, priority, notes });
-        showToast('تمت إضافة الواجب بنجاح.', 'success');
+        state.assignments.push({ id: newId, title, subject, due, dueTime, notes });
+        showToast('تمت إضافة الواجب بنجاح مع تشغيل عدّاد الوقت.', 'success');
     }
 
     saveData();
@@ -1805,8 +1842,8 @@ function bindEvents() {
         state.filters.subject = event.target.value || 'all';
         renderAssignments();
     });
-    document.getElementById('assignment-priority-filter')?.addEventListener('change', (event) => {
-        state.filters.priority = event.target.value || 'all';
+    document.getElementById('assignment-status-filter')?.addEventListener('change', (event) => {
+        state.filters.status = event.target.value || 'all';
         renderAssignments();
     });
 
@@ -1860,6 +1897,9 @@ function init() {
             renderSchedule();
         }
     }, 60000);
+
+    // Tick live assignment deadline countdown timers every second
+    window.setInterval(tickAssignmentCountdowns, 1000);
 }
 
 if (document.readyState === 'loading') {

@@ -45,8 +45,8 @@ export const DEFAULT_LECTURES = [
 ];
 
 export const DEFAULT_ASSIGNMENTS = [
-    { id: 101, title: 'تقرير عملي: البوابات المنطقية (Logic Gates)', subject: 'Digital Logic (المنطق الرقمي)', due: '2026-12-26', priority: 'high', notes: 'إرفاق مخططات الدوائر وجداول الحقيقة مع نتائج المختبر.' },
-    { id: 102, title: 'حل تمارين الحلقات التكرارية (Loops & Conditions)', subject: 'Fundamentals of Programming (أساسيات البرمجة)', due: '2026-12-28', priority: 'medium', notes: 'تسليم ملفات الكود مع تعليقات توضيحية لنتائج التشغيل.' },
-    { id: 103, title: 'ملخص حول تطبيقات الذكاء الاصطناعي الحديثة', subject: 'Introduction to AI (مقدمة في الذكاء الاصطناعي)', due: '2026-12-30', priority: 'high', notes: 'تقرير موجز يتناول أبرز تطبيقات الذكاء الاصطناعي في الهندسة والطب.' },
-    { id: 104, title: 'تمارين المصفوفات والجبر الخطي (Mathematics I)', subject: 'Mathematics I (الرياضيات I)', due: '2026-12-24', priority: 'low', notes: 'مجموعة التمارين الأولى الخاصة بالعمليات على المصفوفات والمحددات.' }
+    { id: 101, title: 'تقرير عملي: البوابات المنطقية (Logic Gates)', subject: 'Digital Logic (المنطق الرقمي)', due: '2026-12-26', dueTime: '23:59', notes: 'إرفاق مخططات الدوائر وجداول الحقيقة مع نتائج المختبر.' },
+    { id: 102, title: 'حل تمارين الحلقات التكرارية (Loops & Conditions)', subject: 'Fundamentals of Programming (أساسيات البرمجة)', due: '2026-12-28', dueTime: '23:59', notes: 'تسليم ملفات الكود مع تعليقات توضيحية لنتائج التشغيل.' },
+    { id: 103, title: 'ملخص حول تطبيقات الذكاء الاصطناعي الحديثة', subject: 'Introduction to AI (مقدمة في الذكاء الاصطناعي)', due: '2026-12-30', dueTime: '23:59', notes: 'تقرير موجز يتناول أبرز تطبيقات الذكاء الاصطناعي في الهندسة والطب.' },
+    { id: 104, title: 'تمارين المصفوفات والجبر الخطي (Mathematics I)', subject: 'Mathematics I (الرياضيات I)', due: '2026-12-24', dueTime: '23:59', notes: 'مجموعة التمارين الأولى الخاصة بالعمليات على المصفوفات والمحددات.' }
 ];
