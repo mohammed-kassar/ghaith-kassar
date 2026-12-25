@@ -248,14 +248,15 @@ function formatCountdownParts(remainingMs) {
     const hh = String(hours).padStart(2, '0');
     const mm = String(minutes).padStart(2, '0');
     const ss = String(seconds).padStart(2, '0');
+    const timeLtr = `\u2066${hh}:${mm}:${ss}\u2069`;
     if (days > 0) {
         let dayLabel = `${days} يوماً`;
         if (days === 1) dayLabel = 'يوم واحد';
         else if (days === 2) dayLabel = 'يومان';
         else if (days <= 10) dayLabel = `${days} أيام`;
-        return `${dayLabel} و ${hh}:${mm}:${ss}`;
+        return `${dayLabel} و ${timeLtr}`;
     }
-    return `${hh}:${mm}:${ss}`;
+    return timeLtr;
 }
 
 function getAssignmentDeadlineMs(item) {
@@ -1084,7 +1085,7 @@ function renderDashboard() {
                             ` : `
                                 <span class="countdown-pill inline-flex items-center gap-1 px-2 py-0.5 rounded-full tabular-nums">
                                     <i data-lucide="timer" class="w-3 h-3"></i>
-                                    <span dir="ltr" data-countdown-deadline="${info.deadlineMs}">${escapeHtml(info.countdownText)}</span>
+                                    <span dir="rtl" data-countdown-deadline="${info.deadlineMs}">${escapeHtml(info.countdownText)}</span>
                                 </span>
                             `}
                         </div>
@@ -1582,7 +1583,7 @@ function renderAssignments() {
                             <span class="countdown-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold tabular-nums">
                                 <i data-lucide="timer" class="w-3.5 h-3.5"></i>
                                 <span>متبقي:</span>
-                                <span dir="ltr" data-countdown-deadline="${info.deadlineMs}">${escapeHtml(info.countdownText)}</span>
+                                <span dir="rtl" data-countdown-deadline="${info.deadlineMs}">${escapeHtml(info.countdownText)}</span>
                             </span>
                         `}
                     </div>

@@ -496,6 +496,10 @@ html.dark .mobile-nav-item.active {
   transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
+.portal-input.pr-10 {
+  padding-right: 2.6rem;
+}
+
 .portal-input::placeholder {
   color: var(--text-muted);
 }
