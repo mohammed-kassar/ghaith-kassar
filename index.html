@@ -4,10 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://ghaith-kassar-api.ghaith-kassar.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://ghaith-kassar-api.ghaith-kassar.workers.dev; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
   <meta name="description" content="منصة طلبة هندسة تقنيات الذكاء الاصطناعي في الجامعة الإسلامية — المرحلة الأولى، الدراسة الصباحية، جدول المحاضرات والواجبات والمشاريع.">
+  <meta name="theme-color" content="#0f1320">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="هندسة AI">
   <title>منصة طلبة هندسة الذكاء الاصطناعي | الجامعة الإسلامية</title>
-  <link rel="icon" type="image/jpeg" href="assets/images/ai-dept-logo.jpg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/images/icon-192.png">
+  <link rel="icon" type="image/png" href="assets/images/icon-192.png">
 
   <!-- Google Fonts: Tajawal (Arabic) + Plus Jakarta Sans & Inter (Latin / Numerals) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -117,6 +123,18 @@
       <div class="p-4 border-t border-slate-200/70 dark:border-slate-800/80 space-y-2.5">
         <button
           type="button"
+          id="install-app-btn-desktop"
+          class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-l from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 shadow-sm transition"
+        >
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>تثبيت التطبيق على الجهاز</span>
+          </span>
+          <i data-lucide="smartphone" class="w-3.5 h-3.5 opacity-90"></i>
+        </button>
+
+        <button
+          type="button"
           id="notifications-btn-desktop"
           class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-800/60 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 border border-slate-200/80 dark:border-slate-700/60 transition"
         >
@@ -203,7 +221,17 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            id="install-app-btn-mobile"
+            aria-label="تثبيت التطبيق على الجهاز"
+            title="تثبيت التطبيق"
+            class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-l from-cyan-600 to-blue-600 text-white shadow-sm transition"
+          >
+            <i data-lucide="download" class="w-4 h-4"></i>
+          </button>
+
           <button
             type="button"
             id="notifications-btn-mobile"
@@ -1240,7 +1268,10 @@
           </div>
 
           <p class="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-            تعمل إشعارات المتصفح والتنبيهات الصوتية طالما تبويب المنصة مفتوحاً في المتصفح (حتى إن كان في الخلفية).
+            تعمل إشعارات الخلفية (<span class="font-latin font-semibold">Web Push</span>) حتى لو أغلقت التطبيق أو المتصفح بالكامل، ويتم إرسال تذكيرات المحاضرات تلقائياً بتوقيت العراق (<span class="font-latin">UTC+3</span>).
+          </p>
+          <p id="push-subscription-status" class="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+            حالة الاشتراك بالخلفية: غير مفعّل بعد
           </p>
         </div>
 
@@ -1294,6 +1325,70 @@
             </button>
           </div>
           <div id="notifications-log-list" class="space-y-2 max-h-56 overflow-y-auto"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 5: INSTALL APP GUIDE (#install-guide-modal)
+       ====================================================================== -->
+  <div
+    id="install-guide-modal"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="install-guide-title"
+    data-modal="install-guide-modal"
+  >
+    <div class="modal-panel max-w-md">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200/80 dark:border-slate-800">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-blue-600/15 text-blue-600 dark:text-cyan-400">
+            <i data-lucide="smartphone" class="w-4 h-4"></i>
+          </span>
+          <h3 id="install-guide-title" class="text-base font-extrabold text-slate-900 dark:text-white">
+            تثبيت التطبيق على جهازك
+          </h3>
+        </div>
+        <button
+          type="button"
+          data-close-modal="install-guide-modal"
+          aria-label="إغلاق نافذة التثبيت"
+          class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+        <p class="text-slate-700 dark:text-slate-200 font-semibold">
+          ثبّت منصة طلبة هندسة الذكاء الاصطناعي كتطبيق مستقل مجاني بدون متجر، لتصلك إشعارات المحاضرات والواجبات حتى لو أغلقت المتصفح:
+        </p>
+
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/75 dark:bg-slate-900/50 p-3.5 space-y-1.5">
+          <p class="font-extrabold text-slate-900 dark:text-white">أندرويد (Chrome / Edge)</p>
+          <p class="text-xs">افتح قائمة المتصفح (⋮) ← اضغط <strong>«تثبيت التطبيق»</strong> أو <strong>«الإضافة إلى الشاشة الرئيسية»</strong>.</p>
+        </div>
+
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/75 dark:bg-slate-900/50 p-3.5 space-y-1.5">
+          <p class="font-extrabold text-slate-900 dark:text-white">آيفون (Safari — iOS 16.4+)</p>
+          <p class="text-xs">اضغط زر <strong>مشاركة (Share)</strong> ← اختر <strong>«إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</strong>، ثم افتح التطبيق وفعّل الإشعارات.</p>
+        </div>
+
+        <div class="rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/75 dark:bg-slate-900/50 p-3.5 space-y-1.5">
+          <p class="font-extrabold text-slate-900 dark:text-white">الحاسوب (Windows / Mac)</p>
+          <p class="text-xs">من Chrome أو Edge اضغط أيقونة <strong>التثبيت (+)</strong> في شريط العنوان لوضع أيقونة التطبيق على سطح المكتب.</p>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button
+            type="button"
+            data-close-modal="install-guide-modal"
+            class="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 transition"
+          >
+            فهمت، شكراً
+          </button>
         </div>
       </div>
     </div>

@@ -999,10 +999,189 @@ function detectAndNotifyNewAssignments(assignments, shouldNotify = true) {
     saveSeenAssignmentIds(currentIds);
 }
 
+/* ==========================================================================
+   PWA Install & Background Web Push (Service Worker + VAPID)
+   ========================================================================== */
+
+let deferredInstallPrompt = null;
+let swRegistration = null;
+
+function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i += 1) {
+        outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+}
+
+function isStandaloneMode() {
+    return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function setInstallButtonsVisibility(visible) {
+    ['install-app-btn-desktop', 'install-app-btn-mobile'].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.classList.toggle('hidden', !visible);
+    });
+}
+
+function initPwaInstall() {
+    if (isStandaloneMode()) {
+        setInstallButtonsVisibility(false);
+        return;
+    }
+    setInstallButtonsVisibility(true);
+
+    window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        setInstallButtonsVisibility(true);
+    });
+
+    window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        setInstallButtonsVisibility(false);
+        showToast('تم تثبيت التطبيق على جهازك بنجاح!', 'success');
+    });
+}
+
+async function handleInstallAppClick() {
+    if (deferredInstallPrompt) {
+        try {
+            deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+            if (choice && choice.outcome === 'accepted') {
+                setInstallButtonsVisibility(false);
+                showToast('جارٍ تثبيت التطبيق على جهازك...', 'success');
+            }
+        } catch {
+            openModal('install-guide-modal');
+        }
+        return;
+    }
+    openModal('install-guide-modal');
+}
+
+async function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return null;
+    try {
+        swRegistration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+        navigator.serviceWorker.addEventListener('message', (event) => {
+            if (event.data && event.data.type === 'OPEN_TAB' && event.data.tab) {
+                switchTab(event.data.tab);
+            }
+        });
+        return swRegistration;
+    } catch (err) {
+        console.warn('Service Worker registration skipped:', err);
+        return null;
+    }
+}
+
+function updatePushStatusUI(text, tone = 'muted') {
+    const el = document.getElementById('push-subscription-status');
+    if (!el) return;
+    el.textContent = text;
+    if (tone === 'ok') {
+        el.className = 'text-[11px] font-bold text-emerald-700 dark:text-emerald-300';
+    } else if (tone === 'warn') {
+        el.className = 'text-[11px] font-bold text-amber-700 dark:text-amber-300';
+    } else {
+        el.className = 'text-[11px] font-bold text-slate-600 dark:text-slate-300';
+    }
+}
+
+async function getCurrentPushSubscription() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+    try {
+        const reg = swRegistration || await navigator.serviceWorker.ready;
+        return await reg.pushManager.getSubscription();
+    } catch {
+        return null;
+    }
+}
+
+async function refreshPushSubscriptionStatusUI() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        updatePushStatusUI('حالة الاشتراك بالخلفية: غير مدعوم على هذا المتصفح (ثبّت التطبيق على أندرويد/حاسوب أو آيفون iOS 16.4+).', 'warn');
+        return;
+    }
+    const sub = await getCurrentPushSubscription();
+    if (sub) {
+        updatePushStatusUI('حالة الاشتراك بالخلفية: مفعّل ✓ (تصلك الإشعارات حتى لو التطبيق مغلق)', 'ok');
+    } else {
+        updatePushStatusUI('حالة الاشتراك بالخلفية: غير مفعّل بعد — اضغط «تفعيل إشعارات المتصفح».', 'muted');
+    }
+}
+
+async function subscribeToWebPush() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !PORTAL_API_CONFIG.vapidPublicKey) {
+        return { ok: false, reason: 'unsupported' };
+    }
+    try {
+        const reg = swRegistration || await navigator.serviceWorker.register('./sw.js', { scope: './' });
+        await navigator.serviceWorker.ready;
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+            sub = await reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(PORTAL_API_CONFIG.vapidPublicKey)
+            });
+        }
+        const res = await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/push/subscribe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                subscription: sub.toJSON(),
+                prefs: {
+                    preLecture5m: notifState.prefs.preLecture5m,
+                    lectureStart: notifState.prefs.lectureStart,
+                    newAssignment: notifState.prefs.newAssignment
+                }
+            })
+        });
+        if (!res.ok) {
+            return { ok: false, reason: `HTTP_${res.status}` };
+        }
+        await refreshPushSubscriptionStatusUI();
+        return { ok: true, subscription: sub };
+    } catch (err) {
+        console.warn('Web Push subscription error:', err);
+        return { ok: false, reason: String(err) };
+    }
+}
+
+async function syncPushPreferencesToServer() {
+    const sub = await getCurrentPushSubscription();
+    if (!sub) return;
+    try {
+        await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/push/subscribe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                subscription: sub.toJSON(),
+                prefs: {
+                    preLecture5m: notifState.prefs.preLecture5m,
+                    lectureStart: notifState.prefs.lectureStart,
+                    newAssignment: notifState.prefs.newAssignment
+                }
+            })
+        });
+    } catch {
+        // Ignore offline preference sync error
+    }
+}
+
 function openNotificationsModal() {
     notifState.unreadCount = 0;
     updateNotifBadges();
     updateNotifPermissionUI();
+    refreshPushSubscriptionStatusUI();
     syncNotifPreferenceCheckboxes();
     renderNotifLog();
     openModal('notifications-modal');
@@ -1017,7 +1196,12 @@ async function handleEnableBrowserNotifications() {
         const result = await Notification.requestPermission();
         updateNotifPermissionUI();
         if (result === 'granted') {
-            showToast('تم تفعيل إشعارات المتصفح بنجاح!', 'success');
+            const pushRes = await subscribeToWebPush();
+            if (pushRes.ok) {
+                showToast('تم تفعيل إشعارات الخلفية بنجاح! ستصلك التنبيهات حتى عند إغلاق التطبيق.', 'success');
+            } else {
+                showToast('تم تفعيل إشعارات المتصفح. لتلقيها بالخلفية تأكد من فتح/تثبيت التطبيق.', 'info');
+            }
             dispatchPortalNotification({
                 key: null,
                 title: 'الإشعارات مفعّلة',
@@ -2531,11 +2715,27 @@ function bindEvents() {
     document.getElementById('theme-toggle-desktop')?.addEventListener('click', toggleTheme);
     document.getElementById('theme-toggle-mobile')?.addEventListener('click', toggleTheme);
 
+    // PWA Install buttons
+    document.getElementById('install-app-btn-desktop')?.addEventListener('click', handleInstallAppClick);
+    document.getElementById('install-app-btn-mobile')?.addEventListener('click', handleInstallAppClick);
+
     // Notifications center buttons & preferences
     document.getElementById('notifications-btn-desktop')?.addEventListener('click', openNotificationsModal);
     document.getElementById('notifications-btn-mobile')?.addEventListener('click', openNotificationsModal);
     document.getElementById('enable-browser-notif-btn')?.addEventListener('click', handleEnableBrowserNotifications);
-    document.getElementById('test-notif-btn')?.addEventListener('click', () => {
+    document.getElementById('test-notif-btn')?.addEventListener('click', async () => {
+        const sub = await getCurrentPushSubscription();
+        if (sub) {
+            try {
+                await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/push/test`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ subscription: sub.toJSON() })
+                });
+            } catch {
+                // Fallback to local notification toast below
+            }
+        }
         dispatchPortalNotification({
             key: null,
             title: 'إشعار تجريبي',
@@ -2555,14 +2755,17 @@ function bindEvents() {
     document.getElementById('pref-notif-pre5')?.addEventListener('change', (event) => {
         notifState.prefs.preLecture5m = Boolean(event.target.checked);
         saveNotifPrefs();
+        syncPushPreferencesToServer();
     });
     document.getElementById('pref-notif-start')?.addEventListener('change', (event) => {
         notifState.prefs.lectureStart = Boolean(event.target.checked);
         saveNotifPrefs();
+        syncPushPreferencesToServer();
     });
     document.getElementById('pref-notif-assignment')?.addEventListener('change', (event) => {
         notifState.prefs.newAssignment = Boolean(event.target.checked);
         saveNotifPrefs();
+        syncPushPreferencesToServer();
     });
     document.getElementById('pref-notif-sound')?.addEventListener('change', (event) => {
         notifState.prefs.soundEnabled = Boolean(event.target.checked);
@@ -2716,6 +2919,7 @@ async function restoreAdminSessionIfPresent() {
 
 async function init() {
     initTheme();
+    initPwaInstall();
     loadNotifState();
     loadLocalData();
     state.quoteIndex = Math.floor(Math.random() * AI_QUOTES.length);
@@ -2725,8 +2929,12 @@ async function init() {
     syncNotifPreferenceCheckboxes();
     renderNotifLog();
     renderAll();
-    switchTab('dashboard');
 
+    const urlTab = new URLSearchParams(window.location.search).get('tab');
+    switchTab(['dashboard', 'schedule', 'assignments', 'materials'].includes(urlTab) ? urlTab : 'dashboard');
+
+    await registerServiceWorker();
+    await refreshPushSubscriptionStatusUI();
     await restoreAdminSessionIfPresent();
     await syncSharedData({ notifyNewAssignments: true });
     checkLectureNotifications();
