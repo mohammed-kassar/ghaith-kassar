@@ -1,5 +1,5 @@
 import {
-    GITHUB_SYNC_CONFIG,
+    PORTAL_API_CONFIG,
     DAYS,
     AI_QUOTES,
     STAGE_ONE_SUBJECTS,
@@ -10,8 +10,8 @@ import {
 
 const STORAGE_KEY = 'iu_ai_portal_v2_cache';
 const THEME_KEY = 'iu_ai_portal_theme';
-const ADMIN_SESSION_KEY = 'iu_ai_portal_admin_session';
-const ADMIN_REMEMBER_KEY = 'iu_ai_portal_admin_token';
+const ADMIN_SESSION_KEY = 'iu_ai_portal_cf_session';
+const ADMIN_REMEMBER_KEY = 'iu_ai_portal_cf_remember';
 const NOTIF_PREFS_KEY = 'iu_ai_portal_notif_prefs';
 const NOTIF_LOG_KEY = 'iu_ai_portal_notif_log';
 const NOTIF_FIRED_KEY = 'iu_ai_portal_notif_fired';
@@ -21,7 +21,7 @@ const MAX_LECTURES = 100;
 const MAX_ASSIGNMENTS = 100;
 const MAX_STORAGE_BYTES = 200000;
 const MAX_NOTIF_LOG = 30;
-const SYNC_INTERVAL_MS = 45000;
+const SYNC_INTERVAL_MS = 30000;
 const LECTURE_NOTIF_INTERVAL_MS = 20000;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -58,7 +58,6 @@ const state = {
     materialsSearch: '',
     isAdmin: false,
     adminToken: '',
-    remoteSha: null,
     syncStatus: 'idle',
     lastSyncedAt: null,
     quoteIndex: 0
@@ -106,25 +105,6 @@ function isValidDate(dateStr) {
     const [y, m, d] = trimmed.split('-').map(Number);
     const dt = new Date(y, m - 1, d);
     return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
-}
-
-function utf8ToBase64(str) {
-    const bytes = new TextEncoder().encode(str);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 1) {
-        binary += String.fromCharCode(bytes[i]);
-    }
-    return window.btoa(binary);
-}
-
-function base64ToUtf8(b64) {
-    const clean = String(b64 || '').replace(/\s+/g, '');
-    const binary = window.atob(clean);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder('utf-8').decode(bytes);
 }
 
 function escapeHtml(value) {
@@ -406,16 +386,8 @@ function showToast(message, type = 'info') {
 }
 
 /* ==========================================================================
-   GitHub-Backed Shared Persistence & Offline Cache
+   Cloudflare Workers + KV Global Persistence & Offline Cache
    ========================================================================== */
-
-function getGitHubApiContentsUrl() {
-    return `https://api.github.com/repos/${GITHUB_SYNC_CONFIG.owner}/${GITHUB_SYNC_CONFIG.repo}/contents/${GITHUB_SYNC_CONFIG.dataPath}`;
-}
-
-function getGitHubRepoApiUrl() {
-    return `https://api.github.com/repos/${GITHUB_SYNC_CONFIG.owner}/${GITHUB_SYNC_CONFIG.repo}`;
-}
 
 function formatClockHHMM(date = new Date()) {
     const h = String(date.getHours()).padStart(2, '0');
@@ -499,137 +471,94 @@ async function syncSharedData({ notifyNewAssignments = true, showFeedback = fals
     if (isSavingRemote) return false;
     try {
         let parsed = null;
-        if (state.isAdmin && state.adminToken) {
-            const url = `${getGitHubApiContentsUrl()}?ref=${encodeURIComponent(GITHUB_SYNC_CONFIG.branch)}&t=${Date.now()}`;
-            const res = await fetch(url, {
-                method: 'GET',
-                cache: 'no-store',
-                headers: {
-                    Authorization: `Bearer ${state.adminToken}`,
-                    Accept: 'application/vnd.github+json'
-                }
-            });
-            if (res.status === 401 || res.status === 403) {
-                throw new Error('AUTH_ERROR');
-            }
-            if (!res.ok) {
-                throw new Error(`HTTP_${res.status}`);
-            }
-            const fileJson = await res.json();
-            if (fileJson && typeof fileJson.sha === 'string') {
-                state.remoteSha = fileJson.sha;
-            }
-            if (fileJson && typeof fileJson.content === 'string') {
-                parsed = JSON.parse(base64ToUtf8(fileJson.content));
-            }
-        } else {
-            const url = `${GITHUB_SYNC_CONFIG.dataPath}?t=${Date.now()}`;
-            const res = await fetch(url, { method: 'GET', cache: 'no-store' });
-            if (!res.ok) {
-                throw new Error(`HTTP_${res.status}`);
-            }
+        let usedFallback = false;
+
+        try {
+            const apiUrl = `${PORTAL_API_CONFIG.baseUrl}/api/state?t=${Date.now()}`;
+            const res = await fetch(apiUrl, { method: 'GET', cache: 'no-store' });
+            if (!res.ok) throw new Error(`API_HTTP_${res.status}`);
             parsed = await res.json();
+        } catch (apiErr) {
+            console.warn('Primary Cloudflare API unreachable, trying static fallback:', apiErr);
+            usedFallback = true;
+            const fbUrl = `${PORTAL_API_CONFIG.fallbackDataPath}?t=${Date.now()}`;
+            const fbRes = await fetch(fbUrl, { method: 'GET', cache: 'no-store' });
+            if (!fbRes.ok) throw new Error(`FB_HTTP_${fbRes.status}`);
+            parsed = await fbRes.json();
         }
 
         if (parsed && applyParsedPayload(parsed)) {
             detectAndNotifyNewAssignments(state.assignments, notifyNewAssignments);
             saveLocalCache();
             state.lastSyncedAt = new Date();
-            updateSyncBadge('ok', `متزامن للجميع • ${formatClockHHMM(state.lastSyncedAt)}`);
+            updateSyncBadge(
+                usedFallback ? 'error' : 'ok',
+                usedFallback
+                    ? `نسخة احتياطية • ${formatClockHHMM(state.lastSyncedAt)}`
+                    : `متزامن للجميع • ${formatClockHHMM(state.lastSyncedAt)}`
+            );
             renderAll();
             checkLectureNotifications();
             if (showFeedback) {
-                showToast('تم تحديث البيانات من الخادم بنجاح.', 'success');
+                showToast(
+                    usedFallback
+                        ? 'تم التحديث من النسخة الاحتياطية مؤقتاً.'
+                        : 'تم تحديث البيانات من خادم Cloudflare بنجاح.',
+                    usedFallback ? 'warning' : 'success'
+                );
             }
             return true;
         }
         return false;
     } catch (err) {
         console.warn('Shared data sync warning:', err);
-        if (err && err.message === 'AUTH_ERROR' && state.isAdmin) {
-            updateSyncBadge('error', 'انتهت صلاحية التوكن');
-            if (showFeedback) {
-                showToast('انتهت صلاحية توكن المشرف أو لا يملك الصلاحية الكافية.', 'error');
-            }
-        } else {
-            updateSyncBadge('error', 'عرض نسخة محلية مؤقتة');
-            if (showFeedback) {
-                showToast('تعذّر الاتصال بالخادم الآن؛ يتم عرض آخر نسخة محفوظة.', 'warning');
-            }
+        updateSyncBadge('error', 'عرض نسخة محلية مؤقتة');
+        if (showFeedback) {
+            showToast('تعذّر الاتصال بالخادم الآن؛ يتم عرض آخر نسخة محفوظة.', 'warning');
         }
         return false;
     }
 }
 
-async function saveSharedDataToGitHub(commitMessage) {
+async function saveSharedData() {
     if (!state.isAdmin || !state.adminToken) {
-        showToast('يرجى تسجيل دخول المشرف باستخدام توكن GitHub أولاً.', 'warning');
+        showToast('يرجى تسجيل دخول المشرف أولاً.', 'warning');
         return false;
     }
 
     isSavingRemote = true;
-    updateSyncBadge('saving', 'جارٍ النشر للجميع...');
+    updateSyncBadge('saving', 'جارٍ الحفظ للجميع...');
 
-    const putAttempt = async () => {
-        const getUrl = `${getGitHubApiContentsUrl()}?ref=${encodeURIComponent(GITHUB_SYNC_CONFIG.branch)}&t=${Date.now()}`;
-        const getRes = await fetch(getUrl, {
-            method: 'GET',
-            cache: 'no-store',
-            headers: {
-                Authorization: `Bearer ${state.adminToken}`,
-                Accept: 'application/vnd.github+json'
-            }
-        });
-
-        let latestSha = null;
-        if (getRes.ok) {
-            const getJson = await getRes.json();
-            latestSha = getJson?.sha || null;
-        } else if (getRes.status !== 404) {
-            return { ok: false, status: getRes.status };
-        }
-
-        const payload = {
-            version: 1,
-            updatedAt: new Date().toISOString(),
-            lectures: state.lectures.slice(0, MAX_LECTURES),
-            assignments: state.assignments.slice(0, MAX_ASSIGNMENTS)
-        };
-        const contentB64 = utf8ToBase64(JSON.stringify(payload, null, 2));
-        const body = {
-            message: sanitizeText(commitMessage, 140) || 'Update portal data',
-            content: contentB64,
-            branch: GITHUB_SYNC_CONFIG.branch
-        };
-        if (latestSha) {
-            body.sha = latestSha;
-        }
-
-        const putRes = await fetch(getGitHubApiContentsUrl(), {
+    try {
+        const res = await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/state`, {
             method: 'PUT',
             headers: {
                 Authorization: `Bearer ${state.adminToken}`,
-                Accept: 'application/vnd.github+json',
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify(body)
+            body: JSON.stringify({
+                lectures: state.lectures.slice(0, MAX_LECTURES),
+                assignments: state.assignments.slice(0, MAX_ASSIGNMENTS)
+            })
         });
 
-        if (putRes.ok) {
-            const putJson = await putRes.json();
-            state.remoteSha = putJson?.content?.sha || latestSha;
-            return { ok: true, status: putRes.status };
+        if (res.status === 401) {
+            state.isAdmin = false;
+            state.adminToken = '';
+            clearStoredAdminToken();
+            updateAdminUI();
+            updateSyncBadge('error', 'انتهت جلسة المشرف');
+            showToast('انتهت جلسة المشرف؛ يرجى إعادة تسجيل الدخول برمز المشرف.', 'warning');
+            return false;
         }
-        return { ok: false, status: putRes.status };
-    };
 
-    try {
-        let result = await putAttempt();
-        if (!result.ok && result.status === 409) {
-            result = await putAttempt();
+        if (!res.ok) {
+            throw new Error(`HTTP_${res.status}`);
         }
-        if (!result.ok) {
-            throw new Error(`HTTP_${result.status}`);
+
+        const result = await res.json();
+        if (result && result.state) {
+            applyParsedPayload(result.state);
         }
 
         saveLocalCache();
@@ -638,42 +567,52 @@ async function saveSharedDataToGitHub(commitMessage) {
         updateSyncBadge('ok', `تم النشر للجميع • ${formatClockHHMM(state.lastSyncedAt)}`);
         return true;
     } catch (err) {
-        console.warn('Failed saving shared state to GitHub:', err);
-        updateSyncBadge('error', 'فشل النشر على GitHub');
-        showToast('تعذّر النشر على GitHub: تحقق من صلاحية التوكن (Contents: Read and write) أو الاتصال بالإنترنت.', 'error');
+        console.warn('Failed saving shared state to Cloudflare:', err);
+        updateSyncBadge('error', 'فشل الحفظ على الخادم');
+        showToast('تعذّر حفظ التعديلات على خادم Cloudflare. تحقق من الإنترنت وحاول مجدداً.', 'error');
         return false;
     } finally {
         isSavingRemote = false;
     }
 }
 
-async function verifyGitHubAdminToken(token) {
-    if (!token || typeof token !== 'string' || token.length < 10) {
-        return { ok: false, reason: 'صيغة التوكن غير صالحة.' };
+async function loginAdminWithPasscode(passcode) {
+    if (!passcode || typeof passcode !== 'string') {
+        return { ok: false, reason: 'يرجى إدخال رمز الدخول.' };
     }
     try {
-        const res = await fetch(getGitHubRepoApiUrl(), {
-            method: 'GET',
-            cache: 'no-store',
-            headers: {
-                Authorization: `Bearer ${token}`,
-                Accept: 'application/vnd.github+json'
-            }
+        const res = await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/admin/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passcode })
         });
         if (res.status === 401) {
-            return { ok: false, reason: 'التوكن غير صحيح أو منتهي الصلاحية.' };
+            return { ok: false, reason: 'رمز الدخول غير صحيح.' };
         }
         if (!res.ok) {
-            return { ok: false, reason: `تعذّر التحقق من GitHub (رمز ${res.status}).` };
+            return { ok: false, reason: `تعذّر تسجيل الدخول (رمز ${res.status}).` };
         }
-        const repoData = await res.json();
-        const canWrite = Boolean(repoData && repoData.permissions && repoData.permissions.push === true);
-        if (!canWrite) {
-            return { ok: false, reason: 'التوكن لا يملك صلاحية التعديل (Contents: Read and write) على مستودع ghaith-kassar.' };
+        const data = await res.json();
+        if (!data || !data.ok || !data.token) {
+            return { ok: false, reason: 'استجابة غير متوقعة من الخادم.' };
         }
-        return { ok: true };
+        return { ok: true, token: data.token };
     } catch {
-        return { ok: false, reason: 'تعذّر الاتصال بخادم GitHub. تحقق من الإنترنت وحاول مجدداً.' };
+        return { ok: false, reason: 'تعذّر الاتصال بخادم Cloudflare. تحقق من الإنترنت وحاول مجدداً.' };
+    }
+}
+
+async function verifyAdminSessionToken(token) {
+    if (!token || typeof token !== 'string') return false;
+    try {
+        const res = await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/admin/verify`, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { Authorization: `Bearer ${token}` }
+        });
+        return res.ok;
+    } catch {
+        return false;
     }
 }
 
@@ -1198,7 +1137,6 @@ function handleAdminButtonClick() {
     if (state.isAdmin) {
         state.isAdmin = false;
         state.adminToken = '';
-        state.remoteSha = null;
         clearStoredAdminToken();
         updateAdminUI();
         renderAll();
@@ -1206,19 +1144,19 @@ function handleAdminButtonClick() {
         return;
     }
 
-    const tokenInput = document.getElementById('admin-token-input');
+    const passInput = document.getElementById('admin-passcode');
     const rememberEl = document.getElementById('admin-remember-device');
     const errorEl = document.getElementById('admin-login-error');
-    if (tokenInput) tokenInput.value = '';
+    if (passInput) passInput.value = '';
     if (rememberEl) rememberEl.checked = false;
     if (errorEl) errorEl.classList.add('hidden');
     openModal('admin-login-modal');
-    window.setTimeout(() => tokenInput?.focus(), 60);
+    window.setTimeout(() => passInput?.focus(), 60);
 }
 
 async function handleAdminLoginSubmit(event) {
     event.preventDefault();
-    const tokenInput = document.getElementById('admin-token-input');
+    const passInput = document.getElementById('admin-passcode');
     const rememberEl = document.getElementById('admin-remember-device');
     const submitBtn = document.getElementById('admin-login-submit-btn');
     const errorEl = document.getElementById('admin-login-error');
@@ -1233,12 +1171,12 @@ async function handleAdminLoginSubmit(event) {
         return;
     }
 
-    const entered = sanitizeText(tokenInput?.value || '', 256);
+    const entered = sanitizeText(passInput?.value || '', 64);
     if (submitBtn) submitBtn.disabled = true;
-    const verification = await verifyGitHubAdminToken(entered);
+    const result = await loginAdminWithPasscode(entered);
     if (submitBtn) submitBtn.disabled = false;
 
-    if (!verification.ok) {
+    if (!result.ok) {
         failedAdminAttempts += 1;
         if (failedAdminAttempts >= ADMIN_MAX_ATTEMPTS) {
             adminLockoutUntil = Date.now() + ADMIN_LOCKOUT_MS;
@@ -1250,12 +1188,12 @@ async function handleAdminLoginSubmit(event) {
         } else {
             const left = ADMIN_MAX_ATTEMPTS - failedAdminAttempts;
             if (errorEl) {
-                errorEl.textContent = `${verification.reason} (المحاولات المتبقية: ${left})`;
+                errorEl.textContent = `${result.reason} (المحاولات المتبقية: ${left})`;
                 errorEl.classList.remove('hidden');
             }
         }
-        tokenInput?.focus();
-        tokenInput?.select();
+        passInput?.focus();
+        passInput?.select();
         return;
     }
 
@@ -1264,13 +1202,13 @@ async function handleAdminLoginSubmit(event) {
     if (errorEl) errorEl.classList.add('hidden');
 
     state.isAdmin = true;
-    state.adminToken = entered;
-    persistAdminToken(entered, Boolean(rememberEl?.checked));
+    state.adminToken = result.token;
+    persistAdminToken(result.token, Boolean(rememberEl?.checked));
     closeModal('admin-login-modal');
     updateAdminUI();
     await syncSharedData({ notifyNewAssignments: false });
     renderAll();
-    showToast('تم تفعيل وضع المشرف المتصل بـ GitHub. تعديلاتك ستُنشر لجميع الطلبة.', 'success');
+    showToast('تم تفعيل وضع المشرف بنجاح. أي تعديل يُنشر فوراً لجميع الطلبة.', 'success');
 }
 
 async function handleResetDefaults() {
@@ -1286,7 +1224,7 @@ async function handleResetDefaults() {
 
     state.lectures = cloneData(DEFAULT_LECTURES);
     state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
-    const ok = await saveSharedDataToGitHub('Reset portal schedule and assignments to defaults');
+    const ok = await saveSharedData();
     if (!ok) {
         state.lectures = prevLectures;
         state.assignments = prevAssignments;
@@ -2075,7 +2013,7 @@ async function handleLectureFormSubmit(event) {
 
     const submitBtn = document.getElementById('lec-submit-btn');
     if (submitBtn) submitBtn.disabled = true;
-    const ok = await saveSharedDataToGitHub(actionLabel);
+    const ok = await saveSharedData();
     if (submitBtn) submitBtn.disabled = false;
 
     if (!ok) {
@@ -2101,7 +2039,7 @@ async function handleDeleteLecture(lectureId) {
 
     const prevLectures = cloneData(state.lectures);
     state.lectures = state.lectures.filter((item) => Number(item.id) !== Number(lectureId));
-    const ok = await saveSharedDataToGitHub(`Delete lecture: ${lec.subject}`);
+    const ok = await saveSharedData();
     if (!ok) {
         state.lectures = prevLectures;
         return;
@@ -2362,7 +2300,7 @@ async function handleAssignmentFormSubmit(event) {
 
     const submitBtn = document.getElementById('assign-submit-btn');
     if (submitBtn) submitBtn.disabled = true;
-    const ok = await saveSharedDataToGitHub(actionLabel);
+    const ok = await saveSharedData();
     if (submitBtn) submitBtn.disabled = false;
 
     if (!ok) {
@@ -2396,7 +2334,7 @@ async function handleDeleteAssignment(assignmentId) {
 
     const prevAssignments = cloneData(state.assignments);
     state.assignments = state.assignments.filter((entry) => Number(entry.id) !== Number(assignmentId));
-    const ok = await saveSharedDataToGitHub(`Delete assignment: ${item.title}`);
+    const ok = await saveSharedData();
     if (!ok) {
         state.assignments = prevAssignments;
         return;
@@ -2765,8 +2703,8 @@ function renderAll() {
 async function restoreAdminSessionIfPresent() {
     const savedToken = getStoredAdminToken();
     if (!savedToken) return;
-    const verification = await verifyGitHubAdminToken(savedToken);
-    if (verification.ok) {
+    const ok = await verifyAdminSessionToken(savedToken);
+    if (ok) {
         state.isAdmin = true;
         state.adminToken = savedToken;
         updateAdminUI();

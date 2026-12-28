@@ -1,9 +1,6 @@
-export const GITHUB_SYNC_CONFIG = {
-    owner: 'mohammed-kassar',
-    repo: 'ghaith-kassar',
-    branch: 'main',
-    dataPath: 'data/portal-state.json',
-    tokenCreateUrl: 'https://github.com/settings/personal-access-tokens/new'
+export const PORTAL_API_CONFIG = {
+    baseUrl: 'https://ghaith-kassar-api.ghaith-kassar.workers.dev',
+    fallbackDataPath: 'data/portal-state.json'
 };
 
 export const DAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء'];

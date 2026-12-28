@@ -27,7 +27,7 @@
   3. **الواجبات والمشاريع | Assignments & Projects:** عرض جميع الواجبات والمشاريع مع **مؤقّت عد تنازلي مباشر (Live Countdown Timer)** يتحول تلقائياً إلى «انتهى موعده» عند انتهاء وقت التسليم، وأدوات تصفية حسب **المادة الدراسية**، و**حالة الموعد** (لا زال متاحاً / انتهى موعده)، و**البحث الفوري**.
   4. **المواد والملازم الدراسية | Courses & Study Materials:** عرض جميع ملازم ومحاضرات ومختبرات المواد الأربع (25 ملفاً) مع البحث الفوري وروابط تحميل مباشرة بصيغة `.zip` لكل مادة.
 - **ربط شعار الجامعة الإسلامية | Official University Link:** الضغط على شعار الجامعة الإسلامية ينقل المستخدم مباشرة إلى الموقع الرسمي للجامعة (`https://iunajaf.edu.iq/`).
-- **وضع المشرف المتزامن عبر GitHub | Global Admin Mode (GitHub Sync):** تسجيل دخول المشرف باستخدام **GitHub Fine-Grained Token** مخصص لهذا المستودع فقط (`Contents: Read and write`)؛ كل إضافة أو تعديل أو حذف يُحفظ مباشرة في `data/portal-state.json` ويظهر تلقائياً لجميع الطلبة عبر جميع الأجهزة.
+- **وضع المشرف المتزامن عبر Cloudflare | Global Admin Mode (Cloudflare Workers + KV):** تسجيل دخول بسيط برمز المشرف (يُتحقق منه على الخادم بشكل آمن بدون كشفه في الكود)، وكل إضافة أو تعديل أو حذف يُحفظ فوراً في **Cloudflare KV** ويظهر لجميع الطلبة خلال أقل من ثانية!
 - **نظام الإشعارات والتنبيهات | Notifications Center:** جرس إشعارات مدمج مع إشعارات المتصفح المباشرة (`Notification API`) وصوت تنبيه خفيف:
   - تنبيه قبل بدء المحاضرة بـ **5 دقائق**.
   - تنبيه عند **بدء المحاضرة** بالضبط.
@@ -100,17 +100,17 @@ npx serve .
 
 ## التحصينات الأمنية | Security Hardening
 
-- **سياسة أمان المحتوى (CSP):** تفعيل وسم `<meta http-equiv="Content-Security-Policy">` صارم (`script-src 'self'`, `connect-src 'self' https://api.github.com`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`) مع `<meta name="referrer" content="no-referrer">`.
+- **سياسة أمان المحتوى (CSP):** تفعيل وسم `<meta http-equiv="Content-Security-Policy">` صارم (`script-src 'self'`, `connect-src 'self' https://ghaith-kassar-api.ghaith-kassar.workers.dev`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`) مع `<meta name="referrer" content="no-referrer">`.
 - **أصول محلية بدون سكربتات خارجية:** استبدال سكربتات الـ CDN الخارجية غير المثبتة بملف `assets/css/tailwind.min.css` مبني محلياً ونسخة مثبتة محلياً من `lucide.min.js` (v0.475.0).
 - **الحماية من XSS والتحقق من المدخلات:** ترميز جميع النصوص المعروضة عبر `escapeHtml()`، إضافة `maxlength` على جميع الحقول، قصّ وتنظيف النصوص وإزالة محارف التحكم، والتحقق من صيغ الوقت (`HH:MM`) والتاريخ (`YYYY-MM-DD`) وفرض حد أقصى لعدد العناصر وحجم البيانات.
-- **مصادقة مشرف حقيقية عبر GitHub API:** إزالة الرمز النصي/المحلي واستبداله بـ **GitHub Fine-Grained Personal Access Token** مقيّد بمستودع `ghaith-kassar` وصلاحية `Contents: Read and write`، يُتحقق منه مباشرة من GitHub API قبل السماح بأي تعديل مشترك.
-- **ملاحظة:** لا يتم تخزين أي توكن داخل الكود أو المستودع إطلاقاً؛ يُحفظ في `sessionStorage` (أو `localStorage` فقط إذا فعّل المشرف خيار تذكّر الجهاز).
+- **مصادقة مشرف آمنة عبر Cloudflare Workers:** رمز المشرف ومفتاح توقيع الجلسات محفوظان كأسرار مشفّرة (`secret_text`) داخل **Cloudflare Worker** (`ghaith-kassar-api`)؛ يتم التحقق بزمن ثابت عبر Web Crypto وإصدار جلسة موقعة بـ `HMAC-SHA256` صالحة لـ 12 ساعة.
+- **ملاحظة:** لا يتم تخزين أي رمز أو مفتاح سري داخل كود الواجهة أو مستودع Git.
 
 ---
 
 ## ملاحظات تقنية | Notes
 
-- يتم جلب البيانات المشتركة من `data/portal-state.json` وتحديثها تلقائياً كل 45 ثانية لجميع الطلبة، مع حفظ نسخة مؤقتة محلية للعرض السريع.
+- يتم جلب البيانات المشتركة من `https://ghaith-kassar-api.ghaith-kassar.workers.dev/api/state` وتحديثها تلقائياً كل 30 ثانية لجميع الطلبة، مع نسخة احتياطية ثابتة في `data/portal-state.json`.
 - تفضيلات الإشعارات وسجل التنبيهات تُحفظ محلياً في المتصفح (`iu_ai_portal_notif_prefs` و`iu_ai_portal_notif_log`).
 - تم استبعاد مجلدات `New folder/` و`corses/` و`.playwright-mcp/` و`.vscode/` من التحكم بالإصدارات عبر `.gitignore`.
 

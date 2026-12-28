@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://ghaith-kassar-api.ghaith-kassar.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self';">
   <meta name="description" content="منصة طلبة هندسة تقنيات الذكاء الاصطناعي في الجامعة الإسلامية — المرحلة الأولى، الدراسة الصباحية، جدول المحاضرات والواجبات والمشاريع.">
   <title>منصة طلبة هندسة الذكاء الاصطناعي | الجامعة الإسلامية</title>
   <link rel="icon" type="image/jpeg" href="assets/images/ai-dept-logo.jpg">
@@ -1116,25 +1116,25 @@
 
       <form id="admin-login-form" class="p-6 space-y-4">
         <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-          أدخل رمز <span class="font-latin font-bold text-slate-700 dark:text-slate-200">GitHub Fine-Grained Token</span> المخصص لمستودع <span class="font-latin font-bold text-cyan-600 dark:text-cyan-300">ghaith-kassar</span> لتفعيل صلاحيات المشرف.
+          أدخل رمز المشرف لتفعيل صلاحيات إضافة وتعديل وحذف المحاضرات والواجبات والمشاريع.
           <span class="block mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
-            تُحفظ التعديلات مباشرة على الخادم (GitHub) وتظهر لجميع الطلبة تلقائياً.
+            تُحفظ التعديلات مباشرة على خادم Cloudflare وتظهر لجميع الطلبة فوراً.
           </span>
         </p>
 
         <div>
-          <label for="admin-token-input" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
-            GitHub Fine-Grained Access Token
+          <label for="admin-passcode" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+            رمز الدخول
           </label>
           <input
             type="password"
-            id="admin-token-input"
+            id="admin-passcode"
             required
-            maxlength="256"
+            maxlength="64"
             autocomplete="off"
             dir="ltr"
-            class="portal-input font-latin tracking-wide text-left"
-            placeholder="github_pat_..."
+            class="portal-input font-latin tracking-widest text-center"
+            placeholder="••••••••"
           >
         </div>
 
@@ -1144,38 +1144,15 @@
             id="admin-remember-device"
             class="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
           >
-          <span>تذكّر الجلسة على هذا الجهاز (لا تفعّله على أجهزة عامة)</span>
+          <span>تذكّر الجلسة على هذا الجهاز</span>
         </label>
-
-        <details class="rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/75 dark:bg-slate-900/50 p-3 text-xs text-slate-600 dark:text-slate-300">
-          <summary class="cursor-pointer font-bold text-blue-700 dark:text-cyan-300 flex items-center justify-between gap-2">
-            <span>طريقة إنشاء التوكن المجاني في 3 خطوات</span>
-            <i data-lucide="key-round" class="w-3.5 h-3.5 shrink-0"></i>
-          </summary>
-          <ol class="mt-2.5 space-y-1.5 list-decimal list-inside leading-relaxed">
-            <li>
-              افتح
-              <a
-                href="https://github.com/settings/personal-access-tokens/new"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="font-bold text-blue-600 dark:text-cyan-300 underline inline-flex items-center gap-1"
-              >
-                رابط إنشاء Token في GitHub
-                <i data-lucide="external-link" class="w-3 h-3"></i>
-              </a>
-            </li>
-            <li>تحت <strong>Repository access</strong> اختر <strong>Only select repositories</strong> ثم حدّد مستودع <span class="font-latin font-bold">ghaith-kassar</span> فقط.</li>
-            <li>تحت <strong>Repository permissions</strong> فعّل <strong>Contents: Read and write</strong> ثم أنشئ التوكن وانسخه هنا.</li>
-          </ol>
-        </details>
 
         <p
           id="admin-login-error"
           class="hidden text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2"
           role="alert"
         >
-          تعذّر التحقق من التوكن. يرجى التأكد من صحته وصلاحية Contents: Read and write.
+          رمز الدخول غير صحيح. يرجى المحاولة مرة أخرى.
         </p>
 
         <div class="flex items-center justify-end gap-2.5 pt-2">
@@ -1191,8 +1168,8 @@
             id="admin-login-submit-btn"
             class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-l from-amber-500 to-blue-600 hover:from-amber-400 hover:to-blue-500 shadow-md transition"
           >
-            <i data-lucide="cloud-upload" class="w-4 h-4"></i>
-            <span>تأكيد وربط المشرف</span>
+            <i data-lucide="key-round" class="w-4 h-4"></i>
+            <span>تأكيد الدخول</span>
           </button>
         </div>
       </form>
