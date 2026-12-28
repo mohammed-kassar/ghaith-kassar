@@ -1,6 +1,5 @@
 import {
-    ADMIN_PASSCODE_SALT,
-    ADMIN_PASSCODE_HASH,
+    GITHUB_SYNC_CONFIG,
     DAYS,
     AI_QUOTES,
     STAGE_ONE_SUBJECTS,
@@ -9,12 +8,21 @@ import {
     COURSE_MATERIALS
 } from './data.js';
 
-const STORAGE_KEY = 'iu_ai_portal_v1';
+const STORAGE_KEY = 'iu_ai_portal_v2_cache';
 const THEME_KEY = 'iu_ai_portal_theme';
+const ADMIN_SESSION_KEY = 'iu_ai_portal_admin_session';
+const ADMIN_REMEMBER_KEY = 'iu_ai_portal_admin_token';
+const NOTIF_PREFS_KEY = 'iu_ai_portal_notif_prefs';
+const NOTIF_LOG_KEY = 'iu_ai_portal_notif_log';
+const NOTIF_FIRED_KEY = 'iu_ai_portal_notif_fired';
+const SEEN_ASSIGNMENTS_KEY = 'iu_ai_portal_seen_assignments';
 
 const MAX_LECTURES = 100;
 const MAX_ASSIGNMENTS = 100;
 const MAX_STORAGE_BYTES = 200000;
+const MAX_NOTIF_LOG = 30;
+const SYNC_INTERVAL_MS = 45000;
+const LECTURE_NOTIF_INTERVAL_MS = 20000;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const ADMIN_MAX_ATTEMPTS = 5;
@@ -49,11 +57,28 @@ const state = {
     },
     materialsSearch: '',
     isAdmin: false,
+    adminToken: '',
+    remoteSha: null,
+    syncStatus: 'idle',
+    lastSyncedAt: null,
     quoteIndex: 0
 };
 
 let failedAdminAttempts = 0;
 let adminLockoutUntil = 0;
+let isSavingRemote = false;
+
+const notifState = {
+    prefs: {
+        preLecture5m: true,
+        lectureStart: true,
+        newAssignment: true,
+        soundEnabled: true
+    },
+    log: [],
+    unreadCount: 0,
+    firedKeys: {}
+};
 
 /* ==========================================================================
    Utility & Security Helpers
@@ -83,95 +108,23 @@ function isValidDate(dateStr) {
     return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
-function timingSafeEqual(a, b) {
-    if (typeof a !== 'string' || typeof b !== 'string') return false;
-    const maxLen = Math.max(a.length, b.length);
-    let diff = a.length ^ b.length;
-    for (let i = 0; i < maxLen; i += 1) {
-        const ca = i < a.length ? a.charCodeAt(i) : 0;
-        const cb = i < b.length ? b.charCodeAt(i) : 0;
-        diff |= ca ^ cb;
+function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+        binary += String.fromCharCode(bytes[i]);
     }
-    return diff === 0;
+    return window.btoa(binary);
 }
 
-function sha256Fallback(ascii) {
-    function rightRotate(value, amount) {
-        return (value >>> amount) | (value << (32 - amount));
+function base64ToUtf8(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const binary = window.atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
     }
-    const maxWord = Math.pow(2, 32);
-    const bytes = Array.from(new TextEncoder().encode(ascii));
-    const bitLen = bytes.length * 8;
-    const words = [];
-    const hash = [];
-    const k = [];
-    let primeCounter = 0;
-    const isComposite = {};
-    for (let candidate = 2; primeCounter < 64; candidate += 1) {
-        if (!isComposite[candidate]) {
-            for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
-            hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
-            k[primeCounter] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
-            primeCounter += 1;
-        }
-    }
-    bytes.push(0x80);
-    while (bytes.length % 64 !== 56) bytes.push(0);
-    const highBits = Math.floor(bitLen / maxWord);
-    const lowBits = bitLen >>> 0;
-    for (let i = 3; i >= 0; i -= 1) bytes.push((highBits >>> (i * 8)) & 0xff);
-    for (let i = 3; i >= 0; i -= 1) bytes.push((lowBits >>> (i * 8)) & 0xff);
-
-    for (let i = 0; i < bytes.length; i += 4) {
-        words.push(((bytes[i] << 24) | (bytes[i + 1] << 16) | (bytes[i + 2] << 8) | bytes[i + 3]) >>> 0);
-    }
-    const h = hash.slice(0, 8);
-    const w = new Array(64);
-    for (let j = 0; j < words.length; j += 16) {
-        for (let i = 0; i < 16; i += 1) w[i] = words[j + i];
-        for (let i = 16; i < 64; i += 1) {
-            const s0 = rightRotate(w[i - 15], 7) ^ rightRotate(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-            const s1 = rightRotate(w[i - 2], 17) ^ rightRotate(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
-        }
-        let [a, b, c, d, e, f, g, hh] = h;
-        for (let i = 0; i < 64; i += 1) {
-            const S1 = rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25);
-            const ch = (e & f) ^ (~e & g);
-            const temp1 = (hh + S1 + ch + k[i] + w[i]) | 0;
-            const S0 = rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22);
-            const maj = (a & b) ^ (a & c) ^ (b & c);
-            const temp2 = (S0 + maj) | 0;
-            hh = g;
-            g = f;
-            f = e;
-            e = (d + temp1) | 0;
-            d = c;
-            c = b;
-            b = a;
-            a = (temp1 + temp2) | 0;
-        }
-        h[0] = (h[0] + a) | 0;
-        h[1] = (h[1] + b) | 0;
-        h[2] = (h[2] + c) | 0;
-        h[3] = (h[3] + d) | 0;
-        h[4] = (h[4] + e) | 0;
-        h[5] = (h[5] + f) | 0;
-        h[6] = (h[6] + g) | 0;
-        h[7] = (h[7] + hh) | 0;
-    }
-    return h.map((val) => (val >>> 0).toString(16).padStart(8, '0')).join('');
-}
-
-async function sha256Hex(text) {
-    if (window.crypto && window.crypto.subtle && typeof window.crypto.subtle.digest === 'function') {
-        const data = new TextEncoder().encode(text);
-        const buffer = await window.crypto.subtle.digest('SHA-256', data);
-        return Array.from(new Uint8Array(buffer))
-            .map((b) => b.toString(16).padStart(2, '0'))
-            .join('');
-    }
-    return sha256Fallback(text);
+    return new TextDecoder('utf-8').decode(bytes);
 }
 
 function escapeHtml(value) {
@@ -453,50 +406,41 @@ function showToast(message, type = 'info') {
 }
 
 /* ==========================================================================
-   Persistence (localStorage)
+   GitHub-Backed Shared Persistence & Offline Cache
    ========================================================================== */
 
-function loadLocalData() {
-    try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (!raw) {
-            state.lectures = cloneData(DEFAULT_LECTURES);
-            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
-            return;
-        }
-        if (raw.length > MAX_STORAGE_BYTES) {
-            console.warn('Stored payload exceeded safety cap, falling back to defaults.');
-            state.lectures = cloneData(DEFAULT_LECTURES);
-            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
-            return;
-        }
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.lectures)) {
-            state.lectures = parsed.lectures
-                .slice(0, MAX_LECTURES)
-                .map((item, idx) => normalizeLecture(item, idx + 1))
-                .filter(Boolean);
-        } else {
-            state.lectures = cloneData(DEFAULT_LECTURES);
-        }
-
-        if (parsed && Array.isArray(parsed.assignments)) {
-            state.assignments = parsed.assignments
-                .slice(0, MAX_ASSIGNMENTS)
-                .map((item, idx) => normalizeAssignment(item, 101 + idx))
-                .filter(Boolean);
-        } else {
-            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
-        }
-    } catch (err) {
-        console.warn('Could not parse local data, falling back to defaults:', err);
-        state.lectures = cloneData(DEFAULT_LECTURES);
-        state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
-    }
+function getGitHubApiContentsUrl() {
+    return `https://api.github.com/repos/${GITHUB_SYNC_CONFIG.owner}/${GITHUB_SYNC_CONFIG.repo}/contents/${GITHUB_SYNC_CONFIG.dataPath}`;
 }
 
-function saveData() {
+function getGitHubRepoApiUrl() {
+    return `https://api.github.com/repos/${GITHUB_SYNC_CONFIG.owner}/${GITHUB_SYNC_CONFIG.repo}`;
+}
+
+function formatClockHHMM(date = new Date()) {
+    const h = String(date.getHours()).padStart(2, '0');
+    const m = String(date.getMinutes()).padStart(2, '0');
+    return `${h}:${m}`;
+}
+
+function updateSyncBadge(mode, text) {
+    state.syncStatus = mode;
+    const badge = document.getElementById('sync-status-badge');
+    if (!badge) return;
+    const styleMap = {
+        ok: { cls: 'sync-pill-ok', icon: 'cloud' },
+        saving: { cls: 'sync-pill-saving', icon: 'cloud-upload' },
+        error: { cls: 'sync-pill-error', icon: 'alert-circle' }
+    };
+    const meta = styleMap[mode] || styleMap.ok;
+    badge.className = `${meta.cls} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold tabular-nums`;
+    badge.innerHTML = `<i data-lucide="${meta.icon}" class="w-3.5 h-3.5"></i><span>${escapeHtml(text)}</span>`;
+    refreshIcons();
+}
+
+function saveLocalCache() {
     const payload = {
+        version: 1,
         lectures: state.lectures.slice(0, MAX_LECTURES),
         assignments: state.assignments.slice(0, MAX_ASSIGNMENTS),
         updatedAt: new Date().toISOString()
@@ -505,11 +449,649 @@ function saveData() {
         const serialized = JSON.stringify(payload);
         if (serialized.length <= MAX_STORAGE_BYTES) {
             window.localStorage.setItem(STORAGE_KEY, serialized);
-        } else {
-            showToast('تعذّر الحفظ: تجاوزت البيانات الحد الأقصى المسموح به محلياً.', 'error');
         }
     } catch (err) {
-        console.warn('Failed saving to localStorage:', err);
+        console.warn('Failed updating local cache:', err);
+    }
+}
+
+function applyParsedPayload(parsed) {
+    if (!parsed || typeof parsed !== 'object') return false;
+    let changed = false;
+    if (Array.isArray(parsed.lectures)) {
+        state.lectures = parsed.lectures
+            .slice(0, MAX_LECTURES)
+            .map((item, idx) => normalizeLecture(item, idx + 1))
+            .filter(Boolean);
+        changed = true;
+    }
+    if (Array.isArray(parsed.assignments)) {
+        state.assignments = parsed.assignments
+            .slice(0, MAX_ASSIGNMENTS)
+            .map((item, idx) => normalizeAssignment(item, 101 + idx))
+            .filter(Boolean);
+        changed = true;
+    }
+    return changed;
+}
+
+function loadLocalData() {
+    try {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        if (!raw || raw.length > MAX_STORAGE_BYTES) {
+            state.lectures = cloneData(DEFAULT_LECTURES);
+            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+            return;
+        }
+        const parsed = JSON.parse(raw);
+        if (!applyParsedPayload(parsed)) {
+            state.lectures = cloneData(DEFAULT_LECTURES);
+            state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+        }
+    } catch (err) {
+        console.warn('Could not parse local cache, falling back to defaults:', err);
+        state.lectures = cloneData(DEFAULT_LECTURES);
+        state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+    }
+}
+
+async function syncSharedData({ notifyNewAssignments = true, showFeedback = false } = {}) {
+    if (isSavingRemote) return false;
+    try {
+        let parsed = null;
+        if (state.isAdmin && state.adminToken) {
+            const url = `${getGitHubApiContentsUrl()}?ref=${encodeURIComponent(GITHUB_SYNC_CONFIG.branch)}&t=${Date.now()}`;
+            const res = await fetch(url, {
+                method: 'GET',
+                cache: 'no-store',
+                headers: {
+                    Authorization: `Bearer ${state.adminToken}`,
+                    Accept: 'application/vnd.github+json'
+                }
+            });
+            if (res.status === 401 || res.status === 403) {
+                throw new Error('AUTH_ERROR');
+            }
+            if (!res.ok) {
+                throw new Error(`HTTP_${res.status}`);
+            }
+            const fileJson = await res.json();
+            if (fileJson && typeof fileJson.sha === 'string') {
+                state.remoteSha = fileJson.sha;
+            }
+            if (fileJson && typeof fileJson.content === 'string') {
+                parsed = JSON.parse(base64ToUtf8(fileJson.content));
+            }
+        } else {
+            const url = `${GITHUB_SYNC_CONFIG.dataPath}?t=${Date.now()}`;
+            const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+            if (!res.ok) {
+                throw new Error(`HTTP_${res.status}`);
+            }
+            parsed = await res.json();
+        }
+
+        if (parsed && applyParsedPayload(parsed)) {
+            detectAndNotifyNewAssignments(state.assignments, notifyNewAssignments);
+            saveLocalCache();
+            state.lastSyncedAt = new Date();
+            updateSyncBadge('ok', `متزامن للجميع • ${formatClockHHMM(state.lastSyncedAt)}`);
+            renderAll();
+            checkLectureNotifications();
+            if (showFeedback) {
+                showToast('تم تحديث البيانات من الخادم بنجاح.', 'success');
+            }
+            return true;
+        }
+        return false;
+    } catch (err) {
+        console.warn('Shared data sync warning:', err);
+        if (err && err.message === 'AUTH_ERROR' && state.isAdmin) {
+            updateSyncBadge('error', 'انتهت صلاحية التوكن');
+            if (showFeedback) {
+                showToast('انتهت صلاحية توكن المشرف أو لا يملك الصلاحية الكافية.', 'error');
+            }
+        } else {
+            updateSyncBadge('error', 'عرض نسخة محلية مؤقتة');
+            if (showFeedback) {
+                showToast('تعذّر الاتصال بالخادم الآن؛ يتم عرض آخر نسخة محفوظة.', 'warning');
+            }
+        }
+        return false;
+    }
+}
+
+async function saveSharedDataToGitHub(commitMessage) {
+    if (!state.isAdmin || !state.adminToken) {
+        showToast('يرجى تسجيل دخول المشرف باستخدام توكن GitHub أولاً.', 'warning');
+        return false;
+    }
+
+    isSavingRemote = true;
+    updateSyncBadge('saving', 'جارٍ النشر للجميع...');
+
+    const putAttempt = async () => {
+        const getUrl = `${getGitHubApiContentsUrl()}?ref=${encodeURIComponent(GITHUB_SYNC_CONFIG.branch)}&t=${Date.now()}`;
+        const getRes = await fetch(getUrl, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: {
+                Authorization: `Bearer ${state.adminToken}`,
+                Accept: 'application/vnd.github+json'
+            }
+        });
+
+        let latestSha = null;
+        if (getRes.ok) {
+            const getJson = await getRes.json();
+            latestSha = getJson?.sha || null;
+        } else if (getRes.status !== 404) {
+            return { ok: false, status: getRes.status };
+        }
+
+        const payload = {
+            version: 1,
+            updatedAt: new Date().toISOString(),
+            lectures: state.lectures.slice(0, MAX_LECTURES),
+            assignments: state.assignments.slice(0, MAX_ASSIGNMENTS)
+        };
+        const contentB64 = utf8ToBase64(JSON.stringify(payload, null, 2));
+        const body = {
+            message: sanitizeText(commitMessage, 140) || 'Update portal data',
+            content: contentB64,
+            branch: GITHUB_SYNC_CONFIG.branch
+        };
+        if (latestSha) {
+            body.sha = latestSha;
+        }
+
+        const putRes = await fetch(getGitHubApiContentsUrl(), {
+            method: 'PUT',
+            headers: {
+                Authorization: `Bearer ${state.adminToken}`,
+                Accept: 'application/vnd.github+json',
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(body)
+        });
+
+        if (putRes.ok) {
+            const putJson = await putRes.json();
+            state.remoteSha = putJson?.content?.sha || latestSha;
+            return { ok: true, status: putRes.status };
+        }
+        return { ok: false, status: putRes.status };
+    };
+
+    try {
+        let result = await putAttempt();
+        if (!result.ok && result.status === 409) {
+            result = await putAttempt();
+        }
+        if (!result.ok) {
+            throw new Error(`HTTP_${result.status}`);
+        }
+
+        saveLocalCache();
+        markAllCurrentAssignmentsSeen();
+        state.lastSyncedAt = new Date();
+        updateSyncBadge('ok', `تم النشر للجميع • ${formatClockHHMM(state.lastSyncedAt)}`);
+        return true;
+    } catch (err) {
+        console.warn('Failed saving shared state to GitHub:', err);
+        updateSyncBadge('error', 'فشل النشر على GitHub');
+        showToast('تعذّر النشر على GitHub: تحقق من صلاحية التوكن (Contents: Read and write) أو الاتصال بالإنترنت.', 'error');
+        return false;
+    } finally {
+        isSavingRemote = false;
+    }
+}
+
+async function verifyGitHubAdminToken(token) {
+    if (!token || typeof token !== 'string' || token.length < 10) {
+        return { ok: false, reason: 'صيغة التوكن غير صالحة.' };
+    }
+    try {
+        const res = await fetch(getGitHubRepoApiUrl(), {
+            method: 'GET',
+            cache: 'no-store',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github+json'
+            }
+        });
+        if (res.status === 401) {
+            return { ok: false, reason: 'التوكن غير صحيح أو منتهي الصلاحية.' };
+        }
+        if (!res.ok) {
+            return { ok: false, reason: `تعذّر التحقق من GitHub (رمز ${res.status}).` };
+        }
+        const repoData = await res.json();
+        const canWrite = Boolean(repoData && repoData.permissions && repoData.permissions.push === true);
+        if (!canWrite) {
+            return { ok: false, reason: 'التوكن لا يملك صلاحية التعديل (Contents: Read and write) على مستودع ghaith-kassar.' };
+        }
+        return { ok: true };
+    } catch {
+        return { ok: false, reason: 'تعذّر الاتصال بخادم GitHub. تحقق من الإنترنت وحاول مجدداً.' };
+    }
+}
+
+function getStoredAdminToken() {
+    try {
+        const sess = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
+        if (sess) return sess;
+    } catch {
+        // ignore
+    }
+    try {
+        const rem = window.localStorage.getItem(ADMIN_REMEMBER_KEY);
+        if (rem) return rem;
+    } catch {
+        // ignore
+    }
+    return '';
+}
+
+function persistAdminToken(token, remember) {
+    try {
+        window.sessionStorage.setItem(ADMIN_SESSION_KEY, token);
+    } catch {
+        // ignore
+    }
+    try {
+        if (remember) {
+            window.localStorage.setItem(ADMIN_REMEMBER_KEY, token);
+        } else {
+            window.localStorage.removeItem(ADMIN_REMEMBER_KEY);
+        }
+    } catch {
+        // ignore
+    }
+}
+
+function clearStoredAdminToken() {
+    try {
+        window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {
+        // ignore
+    }
+    try {
+        window.localStorage.removeItem(ADMIN_REMEMBER_KEY);
+    } catch {
+        // ignore
+    }
+}
+
+/* ==========================================================================
+   Notifications Center (5m Pre-Lecture + Lecture Start + New Assignment)
+   ========================================================================== */
+
+function loadNotifState() {
+    try {
+        const rawPrefs = window.localStorage.getItem(NOTIF_PREFS_KEY);
+        if (rawPrefs) {
+            const p = JSON.parse(rawPrefs);
+            if (p && typeof p === 'object') {
+                notifState.prefs.preLecture5m = p.preLecture5m !== false;
+                notifState.prefs.lectureStart = p.lectureStart !== false;
+                notifState.prefs.newAssignment = p.newAssignment !== false;
+                notifState.prefs.soundEnabled = p.soundEnabled !== false;
+            }
+        }
+    } catch {
+        // keep defaults
+    }
+
+    try {
+        const rawLog = window.localStorage.getItem(NOTIF_LOG_KEY);
+        if (rawLog) {
+            const parsed = JSON.parse(rawLog);
+            if (Array.isArray(parsed)) {
+                notifState.log = parsed.slice(0, MAX_NOTIF_LOG);
+            }
+        }
+    } catch {
+        notifState.log = [];
+    }
+
+    try {
+        const rawFired = window.localStorage.getItem(NOTIF_FIRED_KEY);
+        if (rawFired) {
+            const parsed = JSON.parse(rawFired);
+            const todayKey = getLocalDateKey();
+            if (parsed && parsed.date === todayKey && parsed.keys && typeof parsed.keys === 'object') {
+                notifState.firedKeys = parsed.keys;
+            } else {
+                notifState.firedKeys = {};
+            }
+        }
+    } catch {
+        notifState.firedKeys = {};
+    }
+}
+
+function saveNotifPrefs() {
+    try {
+        window.localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(notifState.prefs));
+    } catch {
+        // ignore
+    }
+}
+
+function saveNotifLog() {
+    try {
+        window.localStorage.setItem(NOTIF_LOG_KEY, JSON.stringify(notifState.log.slice(0, MAX_NOTIF_LOG)));
+    } catch {
+        // ignore
+    }
+}
+
+function saveNotifFired() {
+    try {
+        window.localStorage.setItem(NOTIF_FIRED_KEY, JSON.stringify({
+            date: getLocalDateKey(),
+            keys: notifState.firedKeys
+        }));
+    } catch {
+        // ignore
+    }
+}
+
+function getSeenAssignmentIds() {
+    try {
+        const raw = window.localStorage.getItem(SEEN_ASSIGNMENTS_KEY);
+        if (!raw) return null;
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr)) return null;
+        return new Set(arr.map((id) => Number(id)).filter(Number.isFinite));
+    } catch {
+        return null;
+    }
+}
+
+function saveSeenAssignmentIds(idSet) {
+    try {
+        window.localStorage.setItem(SEEN_ASSIGNMENTS_KEY, JSON.stringify(Array.from(idSet)));
+    } catch {
+        // ignore
+    }
+}
+
+function markAllCurrentAssignmentsSeen() {
+    const seen = new Set(state.assignments.map((item) => Number(item.id)).filter(Number.isFinite));
+    saveSeenAssignmentIds(seen);
+}
+
+function playNotificationChime() {
+    if (!notifState.prefs.soundEnabled) return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+
+        const playTone = (freq, startOffset, duration) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + startOffset);
+            gain.gain.setValueAtTime(0.001, now + startOffset);
+            gain.gain.exponentialRampToValueAtTime(0.08, now + startOffset + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + startOffset);
+            osc.stop(now + startOffset + duration + 0.02);
+        };
+
+        playTone(587.33, 0, 0.18);
+        playTone(880, 0.14, 0.24);
+        window.setTimeout(() => {
+            ctx.close().catch(() => {});
+        }, 650);
+    } catch {
+        // Autoplay restriction or unsupported audio context
+    }
+}
+
+function updateNotifBadges() {
+    const count = notifState.unreadCount;
+    ['notif-unread-badge-desktop', 'notif-unread-badge-mobile'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (count > 0) {
+            el.textContent = count > 9 ? '9+' : String(count);
+            el.classList.remove('hidden');
+        } else {
+            el.textContent = '0';
+            el.classList.add('hidden');
+        }
+    });
+}
+
+function updateNotifPermissionUI() {
+    const statusEl = document.getElementById('notif-permission-status');
+    const enableBtn = document.getElementById('enable-browser-notif-btn');
+    if (!statusEl) return;
+
+    if (!('Notification' in window)) {
+        statusEl.textContent = 'المتصفح الحالي لا يدعم إشعارات النظام؛ ستصلك التنبيهات داخل المنصة فقط.';
+        if (enableBtn) enableBtn.classList.add('hidden');
+        return;
+    }
+
+    const perm = Notification.permission;
+    if (perm === 'granted') {
+        statusEl.textContent = 'إشعارات المتصفح مفعّلة بنجاح على هذا الجهاز.';
+        if (enableBtn) enableBtn.classList.add('hidden');
+    } else if (perm === 'denied') {
+        statusEl.textContent = 'إذن الإشعارات مرفوض من إعدادات المتصفح. يمكنك إعادة تفعيله من أيقونة القفل بجانب الرابط.';
+        if (enableBtn) enableBtn.classList.add('hidden');
+    } else {
+        statusEl.textContent = 'اضغط «تفعيل إشعارات المتصفح» لتصلك التنبيهات حتى لو كان التبويب في الخلفية.';
+        if (enableBtn) enableBtn.classList.remove('hidden');
+    }
+}
+
+function syncNotifPreferenceCheckboxes() {
+    const pre5El = document.getElementById('pref-notif-pre5');
+    const startEl = document.getElementById('pref-notif-start');
+    const assignEl = document.getElementById('pref-notif-assignment');
+    const soundEl = document.getElementById('pref-notif-sound');
+    if (pre5El) pre5El.checked = notifState.prefs.preLecture5m;
+    if (startEl) startEl.checked = notifState.prefs.lectureStart;
+    if (assignEl) assignEl.checked = notifState.prefs.newAssignment;
+    if (soundEl) soundEl.checked = notifState.prefs.soundEnabled;
+}
+
+function renderNotifLog() {
+    const listEl = document.getElementById('notifications-log-list');
+    if (!listEl) return;
+
+    if (!notifState.log.length) {
+        listEl.innerHTML = `
+            <div class="empty-state-box py-6">
+                <i data-lucide="bell-off" class="w-7 h-7 text-slate-400 mb-2"></i>
+                <p class="text-xs font-bold text-slate-500 dark:text-slate-400">لا توجد إشعارات في السجل بعد.</p>
+            </div>
+        `;
+        refreshIcons();
+        return;
+    }
+
+    const iconMap = {
+        pre5: { icon: 'clock', cls: 'text-amber-500 bg-amber-500/15' },
+        start: { icon: 'radio', cls: 'text-emerald-500 bg-emerald-500/15' },
+        assignment: { icon: 'clipboard-list', cls: 'text-violet-500 bg-violet-500/15' },
+        test: { icon: 'bell-ring', cls: 'text-cyan-500 bg-cyan-500/15' }
+    };
+
+    listEl.innerHTML = notifState.log.map((entry) => {
+        const meta = iconMap[entry.category] || iconMap.test;
+        return `
+            <div class="notif-log-item">
+                <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${meta.cls}">
+                    <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(entry.title)}</p>
+                        <span class="text-[10px] font-semibold text-slate-400 tabular-nums shrink-0">${escapeHtml(entry.time)}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">${escapeHtml(entry.body)}</p>
+                </div>
+            </div>
+        `;
+    }).join('');
+    refreshIcons();
+}
+
+function dispatchPortalNotification({ key, title, body, category = 'test', tab = 'dashboard', showToastAlert = true }) {
+    if (key) {
+        if (notifState.firedKeys[key]) return false;
+        notifState.firedKeys[key] = Date.now();
+        saveNotifFired();
+    }
+
+    const entry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: sanitizeText(title, 100),
+        body: sanitizeText(body, 220),
+        category,
+        time: formatClockHHMM(new Date())
+    };
+    notifState.log.unshift(entry);
+    notifState.log = notifState.log.slice(0, MAX_NOTIF_LOG);
+    notifState.unreadCount += 1;
+    saveNotifLog();
+    updateNotifBadges();
+    renderNotifLog();
+
+    if (showToastAlert) {
+        showToast(`${entry.title}: ${entry.body}`, 'info');
+    }
+    playNotificationChime();
+
+    if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+            const n = new Notification(entry.title, {
+                body: entry.body,
+                icon: 'assets/images/ai-dept-logo.jpg',
+                tag: key || undefined,
+                dir: 'rtl',
+                lang: 'ar'
+            });
+            n.onclick = () => {
+                window.focus();
+                if (tab) switchTab(tab);
+                n.close();
+            };
+        } catch {
+            // Ignore browser notification constructor limitations
+        }
+    }
+    return true;
+}
+
+function checkLectureNotifications() {
+    const now = new Date();
+    const todayName = getTodayArabicDay(now);
+    if (!DAYS.includes(todayName)) return;
+
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const todayKey = getLocalDateKey(now);
+    const todayLecs = state.lectures.filter((lec) => lec.day === todayName && lec.type !== 'استراحة');
+
+    for (const lec of todayLecs) {
+        const startM = timeToMinutes(lec.start);
+        const diff = startM - nowMinutes;
+
+        if (notifState.prefs.preLecture5m && diff > 0 && diff <= 5) {
+            const key = `${todayKey}:pre5:${lec.id}:${lec.start}`;
+            dispatchPortalNotification({
+                key,
+                title: `تذكير: محاضرة بعد ${formatDurationMinutes(diff)}`,
+                body: `${lec.subject}${lec.room && lec.room !== '-' ? ` — ${lec.room}` : ''} (${lec.start})`,
+                category: 'pre5',
+                tab: 'schedule'
+            });
+        }
+
+        if (notifState.prefs.lectureStart && nowMinutes >= startM && nowMinutes <= startM + 2) {
+            const key = `${todayKey}:start:${lec.id}:${lec.start}`;
+            dispatchPortalNotification({
+                key,
+                title: 'بدأت المحاضرة الآن',
+                body: `${lec.subject}${lec.room && lec.room !== '-' ? ` — ${lec.room}` : ''} (${lec.start} - ${lec.end})`,
+                category: 'start',
+                tab: 'schedule'
+            });
+        }
+    }
+}
+
+function detectAndNotifyNewAssignments(assignments, shouldNotify = true) {
+    const currentIds = new Set(assignments.map((item) => Number(item.id)).filter(Number.isFinite));
+    const seenIds = getSeenAssignmentIds();
+
+    if (seenIds === null) {
+        // First visit on this device: seed silently to avoid alert spam
+        saveSeenAssignmentIds(currentIds);
+        return;
+    }
+
+    const nowMs = Date.now();
+    if (shouldNotify && notifState.prefs.newAssignment) {
+        for (const item of assignments) {
+            const numId = Number(item.id);
+            if (!seenIds.has(numId) && !getAssignmentDeadlineStatus(item, nowMs).isExpired) {
+                dispatchPortalNotification({
+                    key: `assign:${numId}`,
+                    title: 'تمت إضافة واجب جديد',
+                    body: `${item.title} — ${item.subject} (آخر موعد: ${item.due} ${item.dueTime || '23:59'})`,
+                    category: 'assignment',
+                    tab: 'assignments'
+                });
+            }
+        }
+    }
+
+    saveSeenAssignmentIds(currentIds);
+}
+
+function openNotificationsModal() {
+    notifState.unreadCount = 0;
+    updateNotifBadges();
+    updateNotifPermissionUI();
+    syncNotifPreferenceCheckboxes();
+    renderNotifLog();
+    openModal('notifications-modal');
+}
+
+async function handleEnableBrowserNotifications() {
+    if (!('Notification' in window)) {
+        showToast('متصفحك لا يدعم إشعارات النظام.', 'warning');
+        return;
+    }
+    try {
+        const result = await Notification.requestPermission();
+        updateNotifPermissionUI();
+        if (result === 'granted') {
+            showToast('تم تفعيل إشعارات المتصفح بنجاح!', 'success');
+            dispatchPortalNotification({
+                key: null,
+                title: 'الإشعارات مفعّلة',
+                body: 'ستصلك تنبيهات قبل المحاضرات بـ 5 دقائق، وعند بدئها، وعند إضافة واجب جديد.',
+                category: 'test',
+                tab: 'dashboard',
+                showToastAlert: false
+            });
+        } else {
+            showToast('لم يتم منح إذن إشعارات المتصفح.', 'warning');
+        }
+    } catch {
+        showToast('تعذّر طلب إذن الإشعارات.', 'error');
     }
 }
 
@@ -615,23 +1197,30 @@ function updateAdminUI() {
 function handleAdminButtonClick() {
     if (state.isAdmin) {
         state.isAdmin = false;
+        state.adminToken = '';
+        state.remoteSha = null;
+        clearStoredAdminToken();
         updateAdminUI();
         renderAll();
         showToast('تم الخروج من وضع المشرف والعودة إلى وضع الطالب.', 'info');
         return;
     }
 
-    const passInput = document.getElementById('admin-passcode');
+    const tokenInput = document.getElementById('admin-token-input');
+    const rememberEl = document.getElementById('admin-remember-device');
     const errorEl = document.getElementById('admin-login-error');
-    if (passInput) passInput.value = '';
+    if (tokenInput) tokenInput.value = '';
+    if (rememberEl) rememberEl.checked = false;
     if (errorEl) errorEl.classList.add('hidden');
     openModal('admin-login-modal');
-    window.setTimeout(() => passInput?.focus(), 60);
+    window.setTimeout(() => tokenInput?.focus(), 60);
 }
 
 async function handleAdminLoginSubmit(event) {
     event.preventDefault();
-    const passInput = document.getElementById('admin-passcode');
+    const tokenInput = document.getElementById('admin-token-input');
+    const rememberEl = document.getElementById('admin-remember-device');
+    const submitBtn = document.getElementById('admin-login-submit-btn');
     const errorEl = document.getElementById('admin-login-error');
     const now = Date.now();
 
@@ -644,10 +1233,12 @@ async function handleAdminLoginSubmit(event) {
         return;
     }
 
-    const entered = sanitizeText(passInput?.value || '', 64);
-    const enteredHash = await sha256Hex(`${ADMIN_PASSCODE_SALT}${entered}`);
+    const entered = sanitizeText(tokenInput?.value || '', 256);
+    if (submitBtn) submitBtn.disabled = true;
+    const verification = await verifyGitHubAdminToken(entered);
+    if (submitBtn) submitBtn.disabled = false;
 
-    if (!timingSafeEqual(enteredHash, ADMIN_PASSCODE_HASH)) {
+    if (!verification.ok) {
         failedAdminAttempts += 1;
         if (failedAdminAttempts >= ADMIN_MAX_ATTEMPTS) {
             adminLockoutUntil = Date.now() + ADMIN_LOCKOUT_MS;
@@ -659,38 +1250,50 @@ async function handleAdminLoginSubmit(event) {
         } else {
             const left = ADMIN_MAX_ATTEMPTS - failedAdminAttempts;
             if (errorEl) {
-                errorEl.textContent = `رمز الدخول غير صحيح. المحاولات المتبقية: ${left}.`;
+                errorEl.textContent = `${verification.reason} (المحاولات المتبقية: ${left})`;
                 errorEl.classList.remove('hidden');
             }
         }
-        passInput?.focus();
-        passInput?.select();
+        tokenInput?.focus();
+        tokenInput?.select();
         return;
     }
 
     failedAdminAttempts = 0;
     adminLockoutUntil = 0;
-    if (errorEl) {
-        errorEl.textContent = 'رمز الدخول غير صحيح. يرجى المحاولة مرة أخرى.';
-        errorEl.classList.add('hidden');
-    }
+    if (errorEl) errorEl.classList.add('hidden');
+
     state.isAdmin = true;
+    state.adminToken = entered;
+    persistAdminToken(entered, Boolean(rememberEl?.checked));
     closeModal('admin-login-modal');
     updateAdminUI();
+    await syncSharedData({ notifyNewAssignments: false });
     renderAll();
-    showToast('تم تفعيل وضع المشرف بنجاح. التعديلات تُحفظ محلياً على هذا الجهاز.', 'success');
+    showToast('تم تفعيل وضع المشرف المتصل بـ GitHub. تعديلاتك ستُنشر لجميع الطلبة.', 'success');
 }
 
-function handleResetDefaults() {
+async function handleResetDefaults() {
     if (!state.isAdmin) {
         showToast('يرجى تفعيل وضع المشرف أولاً.', 'warning');
         return;
     }
-    const confirmed = window.confirm('هل أنت متأكد من استعادة الجدول والواجبات الافتراضية؟ سيتم مسح جميع التعديلات الحالية.');
+    const confirmed = window.confirm('هل أنت متأكد من استعادة الجدول والواجبات الافتراضية؟ سيتم نشر التغيير لجميع الطلبة.');
     if (!confirmed) return;
+
+    const prevLectures = cloneData(state.lectures);
+    const prevAssignments = cloneData(state.assignments);
 
     state.lectures = cloneData(DEFAULT_LECTURES);
     state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
+    const ok = await saveSharedDataToGitHub('Reset portal schedule and assignments to defaults');
+    if (!ok) {
+        state.lectures = prevLectures;
+        state.assignments = prevAssignments;
+        renderAll();
+        return;
+    }
+
     state.filters = { subject: 'all', status: 'all', search: '' };
     state.materialsSearch = '';
     state.selectedDay = 'all';
@@ -702,9 +1305,8 @@ function handleResetDefaults() {
     if (statusSelect) statusSelect.value = 'all';
     if (materialsSearchInput) materialsSearchInput.value = '';
 
-    saveData();
     renderAll();
-    showToast('تمت استعادة البيانات الافتراضية بنجاح.', 'success');
+    showToast('تمت استعادة البيانات الافتراضية ونشرها لجميع الطلبة.', 'success');
 }
 
 /* ==========================================================================
@@ -1422,7 +2024,7 @@ function openLectureModal(editLecture = null) {
     window.setTimeout(() => subjectEl?.focus(), 60);
 }
 
-function handleLectureFormSubmit(event) {
+async function handleLectureFormSubmit(event) {
     event.preventDefault();
     if (!state.isAdmin) return;
 
@@ -1452,12 +2054,14 @@ function handleLectureFormSubmit(event) {
         return;
     }
 
+    const prevLectures = cloneData(state.lectures);
+    let actionLabel = 'Add lecture';
     if (editIdRaw) {
         const editId = Number(editIdRaw);
         const index = state.lectures.findIndex((item) => Number(item.id) === editId);
         if (index !== -1) {
             state.lectures[index] = { id: editId, day, subject, start, end, room, prof, type };
-            showToast('تم تحديث المحاضرة بنجاح.', 'success');
+            actionLabel = `Update lecture: ${subject}`;
         }
     } else {
         if (state.lectures.length >= MAX_LECTURES) {
@@ -1466,27 +2070,46 @@ function handleLectureFormSubmit(event) {
         }
         const newId = getNextId(state.lectures, 1);
         state.lectures.push({ id: newId, day, subject, start, end, room, prof, type });
-        showToast('تمت إضافة المحاضرة إلى الجدول بنجاح.', 'success');
+        actionLabel = `Add lecture: ${subject}`;
     }
 
-    saveData();
+    const submitBtn = document.getElementById('lec-submit-btn');
+    if (submitBtn) submitBtn.disabled = true;
+    const ok = await saveSharedDataToGitHub(actionLabel);
+    if (submitBtn) submitBtn.disabled = false;
+
+    if (!ok) {
+        state.lectures = prevLectures;
+        return;
+    }
+
     closeModal('lecture-modal');
     renderDashboard();
     renderSchedule();
+    checkLectureNotifications();
+    showToast(editIdRaw
+        ? 'تم تحديث المحاضرة ونشرها لجميع الطلبة.'
+        : 'تمت إضافة المحاضرة ونشرها لجميع الطلبة.', 'success');
 }
 
-function handleDeleteLecture(lectureId) {
+async function handleDeleteLecture(lectureId) {
     if (!state.isAdmin) return;
     const lec = state.lectures.find((item) => Number(item.id) === Number(lectureId));
     if (!lec) return;
-    const confirmed = window.confirm(`هل أنت متأكد من حذف محاضرة "${lec.subject}"؟`);
+    const confirmed = window.confirm(`هل أنت متأكد من حذف محاضرة "${lec.subject}"؟ سيتم حذفها للجميع.`);
     if (!confirmed) return;
 
+    const prevLectures = cloneData(state.lectures);
     state.lectures = state.lectures.filter((item) => Number(item.id) !== Number(lectureId));
-    saveData();
+    const ok = await saveSharedDataToGitHub(`Delete lecture: ${lec.subject}`);
+    if (!ok) {
+        state.lectures = prevLectures;
+        return;
+    }
+
     renderDashboard();
     renderSchedule();
-    showToast('تم حذف المحاضرة بنجاح.', 'info');
+    showToast('تم حذف المحاضرة ونشر التحديث لجميع الطلبة.', 'info');
 }
 
 /* ==========================================================================
@@ -1690,7 +2313,7 @@ function openAssignmentModal(editAssignment = null) {
     window.setTimeout(() => nameEl?.focus(), 60);
 }
 
-function handleAssignmentFormSubmit(event) {
+async function handleAssignmentFormSubmit(event) {
     event.preventDefault();
     if (!state.isAdmin) return;
 
@@ -1716,12 +2339,15 @@ function handleAssignmentFormSubmit(event) {
         return;
     }
 
+    const prevAssignments = cloneData(state.assignments);
+    let actionLabel = 'Add assignment';
+    let createdItem = null;
     if (editIdRaw) {
         const editId = Number(editIdRaw);
         const index = state.assignments.findIndex((item) => Number(item.id) === editId);
         if (index !== -1) {
             state.assignments[index] = { id: editId, title, subject, due, dueTime, notes };
-            showToast('تم تحديث الواجب بنجاح.', 'success');
+            actionLabel = `Update assignment: ${title}`;
         }
     } else {
         if (state.assignments.length >= MAX_ASSIGNMENTS) {
@@ -1729,28 +2355,56 @@ function handleAssignmentFormSubmit(event) {
             return;
         }
         const newId = getNextId(state.assignments, 100);
-        state.assignments.push({ id: newId, title, subject, due, dueTime, notes });
-        showToast('تمت إضافة الواجب بنجاح مع تشغيل عدّاد الوقت.', 'success');
+        createdItem = { id: newId, title, subject, due, dueTime, notes };
+        state.assignments.push(createdItem);
+        actionLabel = `Add assignment: ${title}`;
     }
 
-    saveData();
+    const submitBtn = document.getElementById('assign-submit-btn');
+    if (submitBtn) submitBtn.disabled = true;
+    const ok = await saveSharedDataToGitHub(actionLabel);
+    if (submitBtn) submitBtn.disabled = false;
+
+    if (!ok) {
+        state.assignments = prevAssignments;
+        return;
+    }
+
     closeModal('assignment-modal');
     renderDashboard();
     renderAssignments();
+    if (createdItem) {
+        dispatchPortalNotification({
+            key: `assign:${createdItem.id}`,
+            title: 'تم نشر واجب جديد للجميع',
+            body: `${createdItem.title} — ${createdItem.subject} (آخر موعد: ${createdItem.due} ${createdItem.dueTime})`,
+            category: 'assignment',
+            tab: 'assignments',
+            showToastAlert: true
+        });
+    } else {
+        showToast('تم تحديث الواجب ونشره لجميع الطلبة.', 'success');
+    }
 }
 
-function handleDeleteAssignment(assignmentId) {
+async function handleDeleteAssignment(assignmentId) {
     if (!state.isAdmin) return;
     const item = state.assignments.find((entry) => Number(entry.id) === Number(assignmentId));
     if (!item) return;
-    const confirmed = window.confirm(`هل أنت متأكد من حذف "${item.title}"؟`);
+    const confirmed = window.confirm(`هل أنت متأكد من حذف "${item.title}"؟ سيتم حذفه للجميع.`);
     if (!confirmed) return;
 
+    const prevAssignments = cloneData(state.assignments);
     state.assignments = state.assignments.filter((entry) => Number(entry.id) !== Number(assignmentId));
-    saveData();
+    const ok = await saveSharedDataToGitHub(`Delete assignment: ${item.title}`);
+    if (!ok) {
+        state.assignments = prevAssignments;
+        return;
+    }
+
     renderDashboard();
     renderAssignments();
-    showToast('تم حذف الواجب بنجاح.', 'info');
+    showToast('تم حذف الواجب ونشر التحديث لجميع الطلبة.', 'info');
 }
 
 /* ==========================================================================
@@ -1939,6 +2593,49 @@ function bindEvents() {
     document.getElementById('theme-toggle-desktop')?.addEventListener('click', toggleTheme);
     document.getElementById('theme-toggle-mobile')?.addEventListener('click', toggleTheme);
 
+    // Notifications center buttons & preferences
+    document.getElementById('notifications-btn-desktop')?.addEventListener('click', openNotificationsModal);
+    document.getElementById('notifications-btn-mobile')?.addEventListener('click', openNotificationsModal);
+    document.getElementById('enable-browser-notif-btn')?.addEventListener('click', handleEnableBrowserNotifications);
+    document.getElementById('test-notif-btn')?.addEventListener('click', () => {
+        dispatchPortalNotification({
+            key: null,
+            title: 'إشعار تجريبي',
+            body: 'نظام التنبيهات يعمل بنجاح: قبل المحاضرة بـ 5 دقائق، وعند بدئها، وعند إضافة واجب جديد.',
+            category: 'test',
+            tab: 'dashboard',
+            showToastAlert: true
+        });
+    });
+    document.getElementById('clear-notif-log-btn')?.addEventListener('click', () => {
+        notifState.log = [];
+        notifState.unreadCount = 0;
+        saveNotifLog();
+        updateNotifBadges();
+        renderNotifLog();
+    });
+    document.getElementById('pref-notif-pre5')?.addEventListener('change', (event) => {
+        notifState.prefs.preLecture5m = Boolean(event.target.checked);
+        saveNotifPrefs();
+    });
+    document.getElementById('pref-notif-start')?.addEventListener('change', (event) => {
+        notifState.prefs.lectureStart = Boolean(event.target.checked);
+        saveNotifPrefs();
+    });
+    document.getElementById('pref-notif-assignment')?.addEventListener('change', (event) => {
+        notifState.prefs.newAssignment = Boolean(event.target.checked);
+        saveNotifPrefs();
+    });
+    document.getElementById('pref-notif-sound')?.addEventListener('change', (event) => {
+        notifState.prefs.soundEnabled = Boolean(event.target.checked);
+        saveNotifPrefs();
+    });
+
+    // Manual sync refresh button
+    document.getElementById('manual-sync-btn')?.addEventListener('click', () => {
+        syncSharedData({ notifyNewAssignments: true, showFeedback: true });
+    });
+
     // Admin login / logout buttons
     document.getElementById('sidebar-admin-btn')?.addEventListener('click', handleAdminButtonClick);
     document.getElementById('mobile-admin-btn')?.addEventListener('click', handleAdminButtonClick);
@@ -2065,13 +2762,36 @@ function renderAll() {
     refreshIcons();
 }
 
-function init() {
+async function restoreAdminSessionIfPresent() {
+    const savedToken = getStoredAdminToken();
+    if (!savedToken) return;
+    const verification = await verifyGitHubAdminToken(savedToken);
+    if (verification.ok) {
+        state.isAdmin = true;
+        state.adminToken = savedToken;
+        updateAdminUI();
+        renderAll();
+    } else {
+        clearStoredAdminToken();
+    }
+}
+
+async function init() {
     initTheme();
+    loadNotifState();
     loadLocalData();
     state.quoteIndex = Math.floor(Math.random() * AI_QUOTES.length);
     bindEvents();
+    updateNotifBadges();
+    updateNotifPermissionUI();
+    syncNotifPreferenceCheckboxes();
+    renderNotifLog();
     renderAll();
     switchTab('dashboard');
+
+    await restoreAdminSessionIfPresent();
+    await syncSharedData({ notifyNewAssignments: true });
+    checkLectureNotifications();
 
     // Refresh live lecture status periodically
     window.setInterval(() => {
@@ -2084,6 +2804,22 @@ function init() {
 
     // Tick live assignment deadline countdown timers every second
     window.setInterval(tickAssignmentCountdowns, 1000);
+
+    // Check pre-lecture (5m) and lecture start notifications every 20 seconds
+    window.setInterval(checkLectureNotifications, LECTURE_NOTIF_INTERVAL_MS);
+
+    // Poll shared GitHub-backed data periodically for new assignments/updates
+    window.setInterval(() => {
+        if (!document.hidden && !isSavingRemote) {
+            syncSharedData({ notifyNewAssignments: true });
+        }
+    }, SYNC_INTERVAL_MS);
+
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !isSavingRemote) {
+            syncSharedData({ notifyNewAssignments: true });
+        }
+    });
 }
 
 if (document.readyState === 'loading') {
