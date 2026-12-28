@@ -872,6 +872,10 @@ html.dark .sync-pill-error {
   border-color: rgba(244, 63, 94, 0.35);
 }
 
+.notif-badge-dot.hidden {
+  display: none;
+}
+
 .notif-badge-dot {
   display: inline-flex;
   align-items: center;
