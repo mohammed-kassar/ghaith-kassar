@@ -2,7 +2,24 @@
    منصة طلبة هندسة الذكاء الاصطناعي — Service Worker (PWA + Web Push)
    ========================================================================== */
 
-const CACHE_NAME = 'iu-ai-portal-shell-v2';
+const CACHE_NAME = 'iu-ai-portal-shell-v3';
+const ALLOWED_TABS = ['dashboard', 'schedule', 'assignments', 'materials'];
+
+function sanitizePushText(value, maxLen, fallback = '', allowNewlines = false) {
+  if (value === null || value === undefined) return fallback;
+  let str = String(value);
+  if (allowNewlines) {
+    str = str.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+  } else {
+    str = str.replace(/[\u0000-\u001F\u007F]/g, ' ');
+  }
+  const cleaned = str.trim().slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function resolveAllowedTab(tab) {
+  return ALLOWED_TABS.includes(tab) ? tab : 'dashboard';
+}
 const APP_SHELL = [
   './',
   'index.html',
@@ -85,50 +102,60 @@ self.addEventListener('fetch', (event) => {
 
 /* Background Web Push Handler (works even when app & browser are closed) */
 self.addEventListener('push', (event) => {
-  let payload = {
-    title: 'منصة هندسة الذكاء الاصطناعي',
-    body: 'لديك تنبيه جديد من المنصة.',
-    tab: 'dashboard',
-    tag: 'iu-ai-portal'
-  };
+  const defaultTitle = 'منصة هندسة الذكاء الاصطناعي';
+  const defaultBody = 'لديك تنبيه جديد من المنصة.';
+  let rawTitle = defaultTitle;
+  let rawBody = defaultBody;
+  let rawTab = 'dashboard';
+  let rawTag = 'iu-ai-portal';
 
   if (event.data) {
     try {
       const parsed = event.data.json();
-      if (parsed && typeof parsed === 'object') {
-        payload = { ...payload, ...parsed };
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (typeof parsed.title === 'string') rawTitle = parsed.title;
+        if (typeof parsed.body === 'string') rawBody = parsed.body;
+        if (typeof parsed.tab === 'string') rawTab = parsed.tab;
+        if (typeof parsed.tag === 'string') rawTag = parsed.tag;
       }
     } catch {
-      payload.body = event.data.text() || payload.body;
+      const textFallback = event.data.text();
+      if (textFallback) rawBody = textFallback;
     }
   }
 
+  const safeTitle = sanitizePushText(rawTitle, 120, defaultTitle, false);
+  const safeBody = sanitizePushText(rawBody, 240, defaultBody, true);
+  const targetTab = resolveAllowedTab(rawTab);
+  const safeTag = sanitizePushText(rawTag, 80, 'iu-ai-portal', false);
+
   const options = {
-    body: String(payload.body || ''),
+    body: safeBody,
     icon: 'assets/images/icon-192.png',
     badge: 'assets/images/icon-192.png',
     dir: 'rtl',
     lang: 'ar',
-    tag: String(payload.tag || 'iu-ai-portal'),
+    tag: safeTag,
     renotify: true,
     vibrate: [150, 80, 150],
-    data: { tab: String(payload.tab || 'dashboard') }
+    data: { tab: targetTab }
   };
 
   event.waitUntil(
-    self.registration.showNotification(String(payload.title || 'منصة هندسة الذكاء الاصطناعي'), options)
+    self.registration.showNotification(safeTitle, options)
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetTab = (event.notification.data && event.notification.data.tab) || 'dashboard';
+  const rawTab = event.notification && event.notification.data && event.notification.data.tab;
+  const targetTab = resolveAllowedTab(rawTab);
   const targetUrl = `./?tab=${encodeURIComponent(targetTab)}`;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
-        if ('focus' in client && client.url.includes(self.registration.scope)) {
+        if ('focus' in client && typeof client.url === 'string' && client.url.startsWith(self.registration.scope)) {
           client.postMessage({ type: 'OPEN_TAB', tab: targetTab });
           return client.focus();
         }

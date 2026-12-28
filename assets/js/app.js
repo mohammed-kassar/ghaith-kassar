@@ -21,10 +21,17 @@ const MAX_LECTURES = 100;
 const MAX_ASSIGNMENTS = 100;
 const MAX_STORAGE_BYTES = 200000;
 const MAX_NOTIF_LOG = 30;
+const MAX_FIRED_KEYS = 500;
 const SYNC_INTERVAL_MS = 30000;
 const LECTURE_NOTIF_INTERVAL_MS = 20000;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const SAFE_MATERIAL_ZIP_PATH_RE = /^assets\/materials\/[a-zA-Z0-9._-]+\.zip$/;
+const SAFE_MATERIAL_ZIP_NAME_RE = /^[a-zA-Z0-9._-]+\.zip$/;
+const SAFE_BEARER_TOKEN_RE = /^[\x21-\x7E]{8,1024}$/;
+const ALLOWED_TABS = ['dashboard', 'schedule', 'assignments', 'materials'];
+const ALLOWED_NOTIF_CATEGORIES = ['pre5', 'assignment', 'info'];
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ADMIN_MAX_ATTEMPTS = 5;
 const ADMIN_LOCKOUT_MS = 60000;
 
@@ -70,12 +77,34 @@ let isSavingRemote = false;
 const notifState = {
     log: [],
     unreadCount: 0,
-    firedKeys: {}
+    firedKeys: Object.create(null)
 };
 
 /* ==========================================================================
    Utility & Security Helpers
    ========================================================================== */
+
+function safeRelativeAssetUrl(path) {
+    if (typeof path !== 'string') return '#';
+    const trimmed = path.trim();
+    if (!trimmed || trimmed.includes('..') || !SAFE_MATERIAL_ZIP_PATH_RE.test(trimmed)) {
+        return '#';
+    }
+    return trimmed;
+}
+
+function safeZipDownloadName(fileName) {
+    if (typeof fileName !== 'string') return 'materials.zip';
+    const trimmed = fileName.trim();
+    if (!trimmed || trimmed.includes('..') || !SAFE_MATERIAL_ZIP_NAME_RE.test(trimmed)) {
+        return 'materials.zip';
+    }
+    return trimmed;
+}
+
+function isSafeAdminToken(token) {
+    return typeof token === 'string' && SAFE_BEARER_TOKEN_RE.test(token);
+}
 
 function sanitizeText(value, maxLen, allowNewlines = false) {
     if (value === null || value === undefined) return '';
@@ -268,8 +297,8 @@ function getNextId(items, startBase = 100) {
 }
 
 function normalizeLecture(raw, fallbackId) {
-    if (!raw || typeof raw !== 'object') return null;
-    const validType = TYPE_META[raw.type] ? raw.type : 'نظري';
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const validType = Object.hasOwn(TYPE_META, raw.type) ? raw.type : 'نظري';
     let start = isValidTime(raw.start) ? raw.start.trim() : '08:30';
     let end = isValidTime(raw.end) ? raw.end.trim() : '09:30';
     if (timeToMinutes(end) <= timeToMinutes(start)) {
@@ -289,7 +318,7 @@ function normalizeLecture(raw, fallbackId) {
 }
 
 function normalizeAssignment(raw, fallbackId) {
-    if (!raw || typeof raw !== 'object') return null;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const due = isValidDate(raw.due) ? raw.due.trim() : getLocalDateKey();
     const dueTime = isValidTime(raw.dueTime) ? raw.dueTime.trim() : '23:59';
     return {
@@ -303,7 +332,7 @@ function normalizeAssignment(raw, fallbackId) {
 }
 
 function getLectureTypeMeta(type) {
-    return TYPE_META[type] || TYPE_META['نظري'];
+    return Object.hasOwn(TYPE_META, type) ? TYPE_META[type] : TYPE_META['نظري'];
 }
 
 function sortLecturesChronologically(list) {
@@ -363,7 +392,7 @@ function showToast(message, type = 'info') {
         }
     };
 
-    const style = palette[type] || palette.info;
+    const style = Object.hasOwn(palette, type) ? palette[type] : palette.info;
     const toast = document.createElement('div');
     toast.className = `toast-item flex items-center gap-3 px-4 py-3 rounded-2xl border shadow-xl backdrop-blur-md text-xs sm:text-sm font-bold ${style.wrap}`;
     toast.innerHTML = `
@@ -398,7 +427,7 @@ function updateSyncBadge(mode, text) {
         saving: { cls: 'sync-pill-saving', icon: 'cloud-upload' },
         error: { cls: 'sync-pill-error', icon: 'alert-circle' }
     };
-    const meta = styleMap[mode] || styleMap.ok;
+    const meta = Object.hasOwn(styleMap, mode) ? styleMap[mode] : styleMap.ok;
     badge.className = `${meta.cls} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold tabular-nums`;
     badge.innerHTML = `<i data-lucide="${meta.icon}" class="w-3.5 h-3.5"></i><span>${escapeHtml(text)}</span>`;
     refreshIcons();
@@ -422,7 +451,7 @@ function saveLocalCache() {
 }
 
 function applyParsedPayload(parsed) {
-    if (!parsed || typeof parsed !== 'object') return false;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
     let changed = false;
     if (Array.isArray(parsed.lectures)) {
         state.lectures = parsed.lectures
@@ -580,6 +609,13 @@ async function loginAdminWithPasscode(passcode) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ passcode })
         });
+        if (res.status === 429) {
+            return {
+                ok: false,
+                rateLimited: true,
+                reason: 'تم تجاوز عدد المحاولات المسموح بها مؤقتاً. يرجى الانتظار 15 دقيقة والمحاولة مجدداً.'
+            };
+        }
         if (res.status === 401) {
             return { ok: false, reason: 'رمز الدخول غير صحيح.' };
         }
@@ -587,7 +623,7 @@ async function loginAdminWithPasscode(passcode) {
             return { ok: false, reason: `تعذّر تسجيل الدخول (رمز ${res.status}).` };
         }
         const data = await res.json();
-        if (!data || !data.ok || !data.token) {
+        if (!data || !data.ok || !isSafeAdminToken(data.token)) {
             return { ok: false, reason: 'استجابة غير متوقعة من الخادم.' };
         }
         return { ok: true, token: data.token };
@@ -597,7 +633,7 @@ async function loginAdminWithPasscode(passcode) {
 }
 
 async function verifyAdminSessionToken(token) {
-    if (!token || typeof token !== 'string') return false;
+    if (!isSafeAdminToken(token)) return false;
     try {
         const res = await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/admin/verify`, {
             method: 'GET',
@@ -613,13 +649,13 @@ async function verifyAdminSessionToken(token) {
 function getStoredAdminToken() {
     try {
         const sess = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
-        if (sess) return sess;
+        if (sess && isSafeAdminToken(sess)) return sess;
     } catch {
         // ignore
     }
     try {
         const rem = window.localStorage.getItem(ADMIN_REMEMBER_KEY);
-        if (rem) return rem;
+        if (rem && isSafeAdminToken(rem)) return rem;
     } catch {
         // ignore
     }
@@ -660,14 +696,63 @@ function clearStoredAdminToken() {
    Notifications Center (Automatic: 5m Pre-Lecture + New Assignment)
    ========================================================================== */
 
+function normalizeNotifLogEntry(raw, fallbackIdx = 0) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const title = sanitizeText(raw.title, 100);
+    const body = sanitizeText(raw.body, 220);
+    if (!title && !body) return null;
+    const category = ALLOWED_NOTIF_CATEGORIES.includes(raw.category) ? raw.category : 'info';
+    const defaultTab = category === 'assignment'
+        ? 'assignments'
+        : category === 'pre5'
+            ? 'schedule'
+            : 'dashboard';
+    const tab = ALLOWED_TABS.includes(raw.tab) ? raw.tab : defaultTab;
+    const time = isValidTime(raw.time) ? raw.time.trim() : '--:--';
+    const id = sanitizeText(raw.id, 40) || `notif-${fallbackIdx}`;
+    return {
+        id,
+        title: title || 'إشعار المنصة',
+        body,
+        category,
+        tab,
+        time
+    };
+}
+
+function sanitizeFiredKeysMap(rawKeys) {
+    const clean = Object.create(null);
+    if (!rawKeys || typeof rawKeys !== 'object' || Array.isArray(rawKeys)) {
+        return clean;
+    }
+    const entries = Object.entries(rawKeys).slice(0, MAX_FIRED_KEYS);
+    for (const [key, val] of entries) {
+        if (typeof key !== 'string' || !key || key.length > 140 || FORBIDDEN_OBJECT_KEYS.has(key)) {
+            continue;
+        }
+        const ts = Number(val);
+        if (Number.isFinite(ts) && ts > 0) {
+            clean[key] = ts;
+        }
+    }
+    return clean;
+}
+
 function loadNotifState() {
     try {
         const rawLog = window.localStorage.getItem(NOTIF_LOG_KEY);
-        if (rawLog) {
+        if (rawLog && rawLog.length <= MAX_STORAGE_BYTES) {
             const parsed = JSON.parse(rawLog);
             if (Array.isArray(parsed)) {
-                notifState.log = parsed.slice(0, MAX_NOTIF_LOG);
+                notifState.log = parsed
+                    .slice(0, MAX_NOTIF_LOG)
+                    .map((entry, idx) => normalizeNotifLogEntry(entry, idx))
+                    .filter(Boolean);
+            } else {
+                notifState.log = [];
             }
+        } else {
+            notifState.log = [];
         }
     } catch {
         notifState.log = [];
@@ -675,17 +760,27 @@ function loadNotifState() {
 
     try {
         const rawFired = window.localStorage.getItem(NOTIF_FIRED_KEY);
-        if (rawFired) {
+        if (rawFired && rawFired.length <= MAX_STORAGE_BYTES) {
             const parsed = JSON.parse(rawFired);
             const todayKey = getLocalDateKey();
-            if (parsed && parsed.date === todayKey && parsed.keys && typeof parsed.keys === 'object') {
-                notifState.firedKeys = parsed.keys;
+            if (
+                parsed &&
+                typeof parsed === 'object' &&
+                !Array.isArray(parsed) &&
+                parsed.date === todayKey &&
+                parsed.keys &&
+                typeof parsed.keys === 'object' &&
+                !Array.isArray(parsed.keys)
+            ) {
+                notifState.firedKeys = sanitizeFiredKeysMap(parsed.keys);
             } else {
-                notifState.firedKeys = {};
+                notifState.firedKeys = Object.create(null);
             }
+        } else {
+            notifState.firedKeys = Object.create(null);
         }
     } catch {
-        notifState.firedKeys = {};
+        notifState.firedKeys = Object.create(null);
     }
 }
 
@@ -711,10 +806,10 @@ function saveNotifFired() {
 function getSeenAssignmentIds() {
     try {
         const raw = window.localStorage.getItem(SEEN_ASSIGNMENTS_KEY);
-        if (!raw) return null;
+        if (!raw || raw.length > MAX_STORAGE_BYTES) return null;
         const arr = JSON.parse(raw);
         if (!Array.isArray(arr)) return null;
-        return new Set(arr.map((id) => Number(id)).filter(Number.isFinite));
+        return new Set(arr.slice(0, MAX_ASSIGNMENTS * 5).map((id) => Number(id)).filter(Number.isFinite));
     } catch {
         return null;
     }
@@ -847,8 +942,9 @@ function renderNotifLog() {
     };
 
     listEl.innerHTML = notifState.log.map((entry) => {
-        const meta = iconMap[entry.category] || iconMap.info;
-        const targetTab = entry.tab || (entry.category === 'assignment' ? 'assignments' : entry.category === 'pre5' ? 'schedule' : 'dashboard');
+        const meta = Object.hasOwn(iconMap, entry.category) ? iconMap[entry.category] : iconMap.info;
+        const fallbackTab = entry.category === 'assignment' ? 'assignments' : entry.category === 'pre5' ? 'schedule' : 'dashboard';
+        const targetTab = ALLOWED_TABS.includes(entry.tab) ? entry.tab : fallbackTab;
         return `
             <button type="button" data-notif-tab="${escapeHtml(targetTab)}" class="notif-log-item">
                 <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${meta.cls}">
@@ -868,18 +964,23 @@ function renderNotifLog() {
 }
 
 function dispatchPortalNotification({ key, title, body, category = 'info', tab = 'dashboard', showToastAlert = true }) {
-    if (key) {
-        if (notifState.firedKeys[key]) return false;
-        notifState.firedKeys[key] = Date.now();
+    const safeKey = typeof key === 'string' && key && !FORBIDDEN_OBJECT_KEYS.has(key)
+        ? key.slice(0, 140)
+        : null;
+    if (safeKey) {
+        if (Object.hasOwn(notifState.firedKeys, safeKey)) return false;
+        notifState.firedKeys[safeKey] = Date.now();
         saveNotifFired();
     }
 
+    const safeCategory = ALLOWED_NOTIF_CATEGORIES.includes(category) ? category : 'info';
+    const safeTab = ALLOWED_TABS.includes(tab) ? tab : 'dashboard';
     const entry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         title: sanitizeText(title, 100),
         body: sanitizeText(body, 220),
-        category,
-        tab: tab || 'dashboard',
+        category: safeCategory,
+        tab: safeTab,
         time: formatClockHHMM(new Date())
     };
     notifState.log.unshift(entry);
@@ -898,13 +999,13 @@ function dispatchPortalNotification({ key, title, body, category = 'info', tab =
             const n = new Notification(entry.title, {
                 body: entry.body,
                 icon: 'assets/images/ai-dept-logo.jpg',
-                tag: key || undefined,
+                tag: safeKey || undefined,
                 dir: 'rtl',
                 lang: 'ar'
             });
             n.onclick = () => {
                 window.focus();
-                if (tab) switchTab(tab);
+                switchTab(safeTab);
                 n.close();
             };
         } catch {
@@ -1044,7 +1145,12 @@ async function registerServiceWorker() {
     try {
         swRegistration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
         navigator.serviceWorker.addEventListener('message', (event) => {
-            if (event.data && event.data.type === 'OPEN_TAB' && event.data.tab) {
+            if (event.origin && event.origin !== window.location.origin) return;
+            if (
+                event.data &&
+                event.data.type === 'OPEN_TAB' &&
+                ['dashboard', 'schedule', 'assignments', 'materials'].includes(event.data.tab)
+            ) {
                 switchTab(event.data.tab);
             }
         });
@@ -1238,7 +1344,7 @@ function openModal(modalId) {
 
 function closeModal(modalId) {
     const modal = document.getElementById(modalId);
-    if (!modal) return;
+    if (!modal || !modal.classList.contains('modal-backdrop')) return;
     modal.classList.add('hidden');
     const anyOpen = document.querySelector('.modal-backdrop:not(.hidden)');
     if (!anyOpen) {
@@ -1328,6 +1434,15 @@ async function handleAdminLoginSubmit(event) {
     if (submitBtn) submitBtn.disabled = false;
 
     if (!result.ok) {
+        if (result.rateLimited) {
+            if (errorEl) {
+                errorEl.textContent = result.reason;
+                errorEl.classList.remove('hidden');
+            }
+            passInput?.focus();
+            passInput?.select();
+            return;
+        }
         failedAdminAttempts += 1;
         if (failedAdminAttempts >= ADMIN_MAX_ATTEMPTS) {
             adminLockoutUntil = Date.now() + ADMIN_LOCKOUT_MS;
@@ -1403,8 +1518,7 @@ async function handleResetDefaults() {
    ========================================================================== */
 
 function switchTab(tabName) {
-    const allowed = ['dashboard', 'schedule', 'assignments', 'materials'];
-    if (!allowed.includes(tabName)) return;
+    if (!ALLOWED_TABS.includes(tabName)) return;
     state.activeTab = tabName;
 
     document.querySelectorAll('.tab-panel').forEach((panel) => {
@@ -2122,7 +2236,7 @@ async function handleLectureFormSubmit(event) {
     const dayRaw = document.getElementById('lec-day')?.value || DAYS[0];
     const day = DAYS.includes(dayRaw) ? dayRaw : DAYS[0];
     const typeRaw = document.getElementById('lec-type')?.value || 'نظري';
-    const type = TYPE_META[typeRaw] ? typeRaw : 'نظري';
+    const type = Object.hasOwn(TYPE_META, typeRaw) ? typeRaw : 'نظري';
     const start = (document.getElementById('lec-start')?.value || '').trim();
     const end = (document.getElementById('lec-end')?.value || '').trim();
     const room = sanitizeText(document.getElementById('lec-room')?.value || '', 60) || '-';
@@ -2567,7 +2681,10 @@ function renderMaterials() {
     }
 
     listEl.innerHTML = filtered.map((item) => {
-        const accent = MATERIAL_ACCENTS[item.accent] || MATERIAL_ACCENTS.blue;
+        const accent = Object.hasOwn(MATERIAL_ACCENTS, item.accent) ? MATERIAL_ACCENTS[item.accent] : MATERIAL_ACCENTS.blue;
+        const safeZipUrl = safeRelativeAssetUrl(item.zipPath);
+        const safeZipName = safeZipDownloadName(item.zipFileName);
+        const downloadAttr = safeZipUrl !== '#' ? ` download="${escapeHtml(safeZipName)}"` : '';
         const files = Array.isArray(item.files) ? item.files : [];
         const fileRowsHtml = files.map((file) => {
             const isPptx = String(file.ext || '').toUpperCase() === 'PPTX';
@@ -2642,8 +2759,7 @@ function renderMaterials() {
                 </div>
 
                 <a
-                    href="${escapeHtml(item.zipPath)}"
-                    download="${escapeHtml(item.zipFileName)}"
+                    href="${escapeHtml(safeZipUrl)}"${downloadAttr}
                     class="btn-download-zip mt-auto"
                 >
                     <i data-lucide="download" class="w-4 h-4"></i>
@@ -2731,7 +2847,8 @@ function bindEvents() {
     document.getElementById('day-filter-tabs')?.addEventListener('click', (event) => {
         const btn = event.target.closest('[data-day-filter]');
         if (!btn) return;
-        state.selectedDay = btn.getAttribute('data-day-filter') || 'all';
+        const selected = btn.getAttribute('data-day-filter') || 'all';
+        state.selectedDay = selected === 'all' || DAYS.includes(selected) ? selected : 'all';
         renderSchedule();
     });
 

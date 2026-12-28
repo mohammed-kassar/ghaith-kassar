@@ -1,8 +1,8 @@
-export const PORTAL_API_CONFIG = {
+export const PORTAL_API_CONFIG = Object.freeze({
     baseUrl: 'https://ghaith-kassar-api.ghaith-kassar.workers.dev',
     fallbackDataPath: 'data/portal-state.json',
     vapidPublicKey: 'BLSiWVquPHBrH-sby0wgxTtqKD6Q7rpPScQ8w0Nyrc3jnnei7FiTcRQzpFKlW6b-TCcI87HfJuZs---hJPYKNy8'
-};
+});
 
 export const DAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء'];
 

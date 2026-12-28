@@ -17,6 +17,13 @@ const MAX_BODY_BYTES = 200000;
 const MAX_LECTURES = 100;
 const MAX_ASSIGNMENTS = 100;
 const MAX_PUSH_SUBS = 45;
+const LOGIN_BODY_MAX_BYTES = 4096;
+const PUSH_BODY_MAX_BYTES = 8192;
+const LOGIN_RL_MAX_ATTEMPTS = 5;
+const LOGIN_RL_TTL_SECONDS = 900;
+const PUSH_RL_MAX_REQUESTS = 15;
+const PUSH_RL_TTL_SECONDS = 600;
+const PUSH_FETCH_TIMEOUT_MS = 10000;
 const SESSION_TTL_SECONDS = 12 * 3600;
 const BAGHDAD_OFFSET_MS = 3 * 3600 * 1000;
 
@@ -25,6 +32,31 @@ const ALLOWED_ORIGINS = new Set([
   'http://127.0.0.1:4173',
   'http://localhost:4173'
 ]);
+
+const ALLOWED_PUSH_EXACT_HOSTS = new Set([
+  'fcm.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'push.services.mozilla.com'
+]);
+
+const ALLOWED_PUSH_HOST_SUFFIXES = [
+  '.push.services.mozilla.com',
+  '.mozaws.net',
+  '.notify.windows.com',
+  '.push.apple.com',
+  '.googleapis.com'
+];
+
+const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const VALID_DNS_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+const SECURITY_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=()'
+};
 
 const DAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء'];
 const DAY_INDEX_TO_AR = {
@@ -40,16 +72,23 @@ const TYPES = new Set(['نظري', 'عملي', 'استراحة']);
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
+function isAllowedOrigin(request) {
+  const origin = request.headers.get('Origin') || '';
+  return Boolean(origin) && ALLOWED_ORIGINS.has(origin);
+}
+
 function buildCorsHeaders(request) {
   const origin = request.headers.get('Origin') || '';
-  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : 'https://mohammed-kassar.github.io';
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
+  const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
     'Vary': 'Origin'
   };
+  if (ALLOWED_ORIGINS.has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
 }
 
 function jsonResponse(request, data, status = 200, extraHeaders = {}) {
@@ -57,8 +96,7 @@ function jsonResponse(request, data, status = 200, extraHeaders = {}) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
+      ...SECURITY_HEADERS,
       ...buildCorsHeaders(request),
       ...extraHeaders
     }
@@ -95,7 +133,7 @@ function isValidDate(str) {
 }
 
 function normalizeLecture(raw, fallbackId) {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const type = TYPES.has(raw.type) ? raw.type : 'نظري';
   const day = DAYS.includes(raw.day) ? raw.day : DAYS[0];
   let start = isValidTime(raw.start) ? raw.start.trim() : '08:30';
@@ -106,7 +144,7 @@ function normalizeLecture(raw, fallbackId) {
   }
   const numId = Number(raw.id);
   return {
-    id: Number.isFinite(numId) && numId > 0 ? Math.floor(numId) : fallbackId,
+    id: Number.isFinite(numId) && numId > 0 && numId <= Number.MAX_SAFE_INTEGER ? Math.floor(numId) : fallbackId,
     day,
     subject: sanitizeText(raw.subject, 120) || 'محاضرة بدون عنوان',
     start,
@@ -118,12 +156,12 @@ function normalizeLecture(raw, fallbackId) {
 }
 
 function normalizeAssignment(raw, fallbackId) {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const due = isValidDate(raw.due) ? raw.due.trim() : new Date().toISOString().slice(0, 10);
   const dueTime = isValidTime(raw.dueTime) ? raw.dueTime.trim() : '23:59';
   const numId = Number(raw.id);
   return {
-    id: Number.isFinite(numId) && numId > 0 ? Math.floor(numId) : fallbackId,
+    id: Number.isFinite(numId) && numId > 0 && numId <= Number.MAX_SAFE_INTEGER ? Math.floor(numId) : fallbackId,
     title: sanitizeText(raw.title, 140) || 'واجب بدون عنوان',
     subject: sanitizeText(raw.subject, 120) || 'عام',
     due,
@@ -152,13 +190,47 @@ function bytesToBase64Url(bytes) {
 }
 
 function base64UrlToBytes(str) {
-  const padded = String(str).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(str).length % 4)) % 4);
+  const clean = String(str).trim().replace(/=+$/g, '');
+  const padded = clean.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (clean.length % 4)) % 4);
   const binary = atob(padded);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     out[i] = binary.charCodeAt(i);
   }
   return out;
+}
+
+async function getClientIpHashPrefix(request) {
+  const rawIp = (request.headers.get('CF-Connecting-IP') || 'unknown').trim() || 'unknown';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawIp));
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < 16; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+async function readRateLimitCount(env, kvKey) {
+  try {
+    const raw = await env.PORTAL_KV.get(kvKey);
+    if (!raw) return 0;
+    const count = Number.parseInt(raw, 10);
+    return Number.isFinite(count) && count > 0 ? count : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function checkAndIncrementPushRateLimit(request, env) {
+  const ipHash = await getClientIpHashPrefix(request);
+  const rlKey = `rl_push_${ipHash}`;
+  const count = await readRateLimitCount(env, rlKey);
+  if (count >= PUSH_RL_MAX_REQUESTS) {
+    return false;
+  }
+  await env.PORTAL_KV.put(rlKey, String(count + 1), { expirationTtl: PUSH_RL_TTL_SECONDS });
+  return true;
 }
 
 async function hmacSha256(keyBytes, dataBytes) {
@@ -200,6 +272,9 @@ async function importHmacKey(secret) {
 }
 
 async function signSessionToken(secret) {
+  if (typeof secret !== 'string' || !secret.length) {
+    throw new Error('Missing SESSION_SECRET');
+  }
   const payload = {
     role: 'admin',
     exp: Date.now() + SESSION_TTL_SECONDS * 1000,
@@ -212,7 +287,7 @@ async function signSessionToken(secret) {
 }
 
 async function verifySessionToken(token, secret) {
-  if (!token || typeof token !== 'string' || typeof secret !== 'string' || !secret.length) {
+  if (!token || typeof token !== 'string' || token.length > 512 || typeof secret !== 'string' || !secret.length) {
     return false;
   }
   const parts = token.split('.');
@@ -232,8 +307,10 @@ async function verifySessionToken(token, secret) {
     const payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(payloadB64)));
     return Boolean(
       payload &&
+      typeof payload === 'object' &&
       payload.role === 'admin' &&
       typeof payload.exp === 'number' &&
+      Number.isFinite(payload.exp) &&
       payload.exp > Date.now()
     );
   } catch {
@@ -325,7 +402,45 @@ export async function encryptWebPushPayload(subscription, payloadObj) {
   return concatBytes(salt, rsBytes, idlen, asPub, ciphertext);
 }
 
+function isAllowedPushEndpoint(rawEndpoint) {
+  if (typeof rawEndpoint !== 'string') return false;
+  const endpoint = rawEndpoint.trim();
+  if (!endpoint || endpoint.length > 1024 || /\s/.test(endpoint)) return false;
+
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+
+  if (url.protocol !== 'https:') return false;
+  if (url.username || url.password) return false;
+  if (url.port !== '' && url.port !== '443') return false;
+  if (!url.pathname || url.pathname === '/') return false;
+
+  const host = url.hostname.toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.includes(':') ||
+    host.startsWith('[') ||
+    IPV4_LITERAL_RE.test(host) ||
+    !VALID_DNS_HOST_RE.test(host)
+  ) {
+    return false;
+  }
+
+  if (ALLOWED_PUSH_EXACT_HOSTS.has(host)) return true;
+  return ALLOWED_PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 async function sendOneWebPush(env, subscription, payloadObj) {
+  if (!isAllowedPushEndpoint(subscription?.endpoint)) {
+    return 410;
+  }
+
   const [body, authHeader] = await Promise.all([
     encryptWebPushPayload(subscription, payloadObj),
     createVapidAuthHeader(
@@ -336,26 +451,40 @@ async function sendOneWebPush(env, subscription, payloadObj) {
     )
   ]);
 
-  const res = await fetch(subscription.endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: authHeader,
-      'Content-Encoding': 'aes128gcm',
-      'Content-Type': 'application/octet-stream',
-      TTL: '3600',
-      Urgency: 'high'
-    },
-    body
-  });
-  return res.status;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), PUSH_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(subscription.endpoint, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers: {
+        Authorization: authHeader,
+        'Content-Encoding': 'aes128gcm',
+        'Content-Type': 'application/octet-stream',
+        TTL: '3600',
+        Urgency: 'high'
+      },
+      body
+    });
+    return res.status;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
-function normalizeSubscription(rawSub, rawPrefs) {
-  if (!rawSub || typeof rawSub !== 'object') return null;
-  const endpoint = String(rawSub.endpoint || '').trim();
-  const p256dh = String(rawSub.keys?.p256dh || '').trim();
-  const auth = String(rawSub.keys?.auth || '').trim();
-  if (!endpoint.startsWith('https://') || endpoint.length > 1024 || !p256dh || !auth) {
+function normalizeSubscription(rawSub, _rawPrefs) {
+  if (!rawSub || typeof rawSub !== 'object' || Array.isArray(rawSub)) return null;
+  const endpoint = typeof rawSub.endpoint === 'string' ? rawSub.endpoint.trim() : '';
+  if (!isAllowedPushEndpoint(endpoint)) {
+    return null;
+  }
+  if (!rawSub.keys || typeof rawSub.keys !== 'object' || Array.isArray(rawSub.keys)) {
+    return null;
+  }
+  const p256dh = typeof rawSub.keys.p256dh === 'string' ? rawSub.keys.p256dh.trim() : '';
+  const auth = typeof rawSub.keys.auth === 'string' ? rawSub.keys.auth.trim() : '';
+  if (!p256dh || !auth || p256dh.length > 256 || auth.length > 128) {
     return null;
   }
   try {
@@ -382,7 +511,17 @@ async function loadPushSubscriptions(env) {
   if (!raw) return [];
   try {
     const list = JSON.parse(raw);
-    return Array.isArray(list) ? list : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (s) =>
+        s &&
+        typeof s === 'object' &&
+        !Array.isArray(s) &&
+        isAllowedPushEndpoint(s.endpoint) &&
+        s.keys &&
+        typeof s.keys.p256dh === 'string' &&
+        typeof s.keys.auth === 'string'
+    );
   } catch {
     return [];
   }
@@ -447,20 +586,54 @@ function extractBearerToken(request) {
   return auth.slice(7).trim();
 }
 
-async function readBoundedJson(request) {
+async function readBoundedJson(request, maxBytes = MAX_BODY_BYTES) {
   const contentLengthHeader = request.headers.get('Content-Length');
-  if (contentLengthHeader) {
+  if (contentLengthHeader !== null) {
     const declared = Number(contentLengthHeader);
-    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    if (!Number.isFinite(declared) || declared < 0) {
+      return { error: 'Invalid Content-Length', status: 400 };
+    }
+    if (declared > maxBytes) {
       return { error: 'Payload too large', status: 413 };
     }
   }
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) {
-    return { error: 'Payload too large', status: 413 };
+  if (!request.body) {
+    return { error: 'Invalid JSON', status: 400 };
   }
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
   try {
-    return { data: JSON.parse(raw) };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Ignore stream cancel errors
+        }
+        return { error: 'Payload too large', status: 413 };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore lock release errors
+    }
+  }
+
+  const raw = new TextDecoder().decode(concatBytes(...chunks));
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { error: 'Invalid JSON', status: 400 };
+    }
+    return { data: parsed };
   } catch {
     return { error: 'Invalid JSON', status: 400 };
   }
@@ -473,10 +646,23 @@ export default {
     const method = request.method.toUpperCase();
 
     if (method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+          'X-Frame-Options': 'DENY',
+          'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+          ...buildCorsHeaders(request)
+        }
+      });
     }
 
     try {
+      if ((method === 'POST' || method === 'PUT') && !isAllowedOrigin(request)) {
+        return jsonResponse(request, { ok: false, error: 'Forbidden origin' }, 403);
+      }
+
       if (path === '/api/health' && method === 'GET') {
         const subs = await loadPushSubscriptions(env);
         return jsonResponse(request, {
@@ -501,23 +687,49 @@ export default {
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store',
-            'X-Content-Type-Options': 'nosniff',
+            ...SECURITY_HEADERS,
             ...buildCorsHeaders(request)
           }
         });
       }
 
       if (path === '/api/admin/login' && method === 'POST') {
-        const parsed = await readBoundedJson(request);
+        const ipHash = await getClientIpHashPrefix(request);
+        const rlKey = `rl_login_${ipHash}`;
+        const attempts = await readRateLimitCount(env, rlKey);
+        if (attempts >= LOGIN_RL_MAX_ATTEMPTS) {
+          return jsonResponse(
+            request,
+            { ok: false, error: 'Too many login attempts. Please try again later.' },
+            429,
+            { 'Retry-After': String(LOGIN_RL_TTL_SECONDS) }
+          );
+        }
+
+        const parsed = await readBoundedJson(request, LOGIN_BODY_MAX_BYTES);
         if (parsed.error) {
           return jsonResponse(request, { ok: false, error: parsed.error }, parsed.status);
         }
-        const passcode = sanitizeText(parsed.data?.passcode || '', 64);
-        const ok = await verifyPasscode(passcode, env.ADMIN_PASSCODE);
+
+        if (
+          typeof env.ADMIN_PASSCODE !== 'string' ||
+          !env.ADMIN_PASSCODE.length ||
+          typeof env.SESSION_SECRET !== 'string' ||
+          !env.SESSION_SECRET.length
+        ) {
+          return jsonResponse(request, { ok: false, error: 'Admin authentication unavailable' }, 503);
+        }
+
+        const rawPasscode = typeof parsed.data?.passcode === 'string' ? parsed.data.passcode : '';
+        const passcode = sanitizeText(rawPasscode, 64);
+        const validPasscode = await verifyPasscode(passcode, env.ADMIN_PASSCODE);
+        const ok = passcode.length > 0 && validPasscode;
         if (!ok) {
+          await env.PORTAL_KV.put(rlKey, String(attempts + 1), { expirationTtl: LOGIN_RL_TTL_SECONDS });
           return jsonResponse(request, { ok: false, error: 'Invalid passcode' }, 401);
         }
+
+        await env.PORTAL_KV.delete(rlKey);
         const token = await signSessionToken(env.SESSION_SECRET);
         return jsonResponse(request, { ok: true, token, expiresIn: SESSION_TTL_SECONDS });
       }
@@ -538,7 +750,7 @@ export default {
           return jsonResponse(request, { ok: false, error: 'Unauthorized' }, 401);
         }
 
-        const parsed = await readBoundedJson(request);
+        const parsed = await readBoundedJson(request, MAX_BODY_BYTES);
         if (parsed.error) {
           return jsonResponse(request, { ok: false, error: parsed.error }, parsed.status);
         }
@@ -553,8 +765,8 @@ export default {
           const prevRaw = await env.PORTAL_KV.get(KV_KEY);
           if (prevRaw) {
             const prev = JSON.parse(prevRaw);
-            if (Array.isArray(prev.assignments)) {
-              prevAssignIds = new Set(prev.assignments.map((a) => Number(a.id)));
+            if (prev && typeof prev === 'object' && Array.isArray(prev.assignments)) {
+              prevAssignIds = new Set(prev.assignments.map((a) => Number(a?.id)));
             }
           }
         } catch {
@@ -614,7 +826,17 @@ export default {
       }
 
       if (path === '/api/push/subscribe' && method === 'POST') {
-        const parsed = await readBoundedJson(request);
+        const withinLimit = await checkAndIncrementPushRateLimit(request, env);
+        if (!withinLimit) {
+          return jsonResponse(
+            request,
+            { ok: false, error: 'Too many push subscription requests. Please try again later.' },
+            429,
+            { 'Retry-After': String(PUSH_RL_TTL_SECONDS) }
+          );
+        }
+
+        const parsed = await readBoundedJson(request, PUSH_BODY_MAX_BYTES);
         if (parsed.error) {
           return jsonResponse(request, { ok: false, error: parsed.error }, parsed.status);
         }
@@ -634,40 +856,30 @@ export default {
       }
 
       if (path === '/api/push/unsubscribe' && method === 'POST') {
-        const parsed = await readBoundedJson(request);
+        const withinLimit = await checkAndIncrementPushRateLimit(request, env);
+        if (!withinLimit) {
+          return jsonResponse(
+            request,
+            { ok: false, error: 'Too many push subscription requests. Please try again later.' },
+            429,
+            { 'Retry-After': String(PUSH_RL_TTL_SECONDS) }
+          );
+        }
+
+        const parsed = await readBoundedJson(request, PUSH_BODY_MAX_BYTES);
         if (parsed.error) {
           return jsonResponse(request, { ok: false, error: parsed.error }, parsed.status);
         }
-        const endpoint = String(parsed.data?.endpoint || '').trim();
-        if (!endpoint) {
-          return jsonResponse(request, { ok: false, error: 'Missing endpoint' }, 400);
+        const endpoint = typeof parsed.data?.endpoint === 'string' ? parsed.data.endpoint.trim() : '';
+        if (!endpoint || endpoint.length > 1024) {
+          return jsonResponse(request, { ok: false, error: 'Missing or invalid endpoint' }, 400);
         }
         const subs = await loadPushSubscriptions(env);
         const kept = subs.filter((s) => s.endpoint !== endpoint);
-        await savePushSubscriptions(env, kept);
+        if (kept.length !== subs.length) {
+          await savePushSubscriptions(env, kept);
+        }
         return jsonResponse(request, { ok: true, count: kept.length });
-      }
-
-      if (path === '/api/push/test' && method === 'POST') {
-        const parsed = await readBoundedJson(request);
-        if (parsed.error) {
-          return jsonResponse(request, { ok: false, error: parsed.error }, parsed.status);
-        }
-        let targetSub = normalizeSubscription(parsed.data?.subscription, null);
-        if (!targetSub && parsed.data?.endpoint) {
-          const subs = await loadPushSubscriptions(env);
-          targetSub = subs.find((s) => s.endpoint === String(parsed.data.endpoint).trim()) || null;
-        }
-        if (!targetSub) {
-          return jsonResponse(request, { ok: false, error: 'Subscription not found' }, 404);
-        }
-        const pushStatus = await sendOneWebPush(env, targetSub, {
-          title: 'إشعار تجريبي بالخلفية',
-          body: 'إشعارات منصة طلبة هندسة الذكاء الاصطناعي تعمل حتى عند إغلاق التطبيق!',
-          tab: 'dashboard',
-          tag: `test-${Date.now()}`
-        });
-        return jsonResponse(request, { ok: pushStatus >= 200 && pushStatus < 300, pushStatus });
       }
 
       return jsonResponse(request, { ok: false, error: 'Not found' }, 404);
@@ -690,8 +902,10 @@ export default {
       const rawState = await env.PORTAL_KV.get(KV_KEY);
       if (!rawState) return;
       const portalState = JSON.parse(rawState);
-      const lectures = Array.isArray(portalState.lectures) ? portalState.lectures : [];
-      const todayLecs = lectures.filter((l) => l.day === todayName && l.type !== 'استراحة');
+      const lectures = Array.isArray(portalState?.lectures) ? portalState.lectures : [];
+      const todayLecs = lectures.filter(
+        (l) => l && typeof l === 'object' && l.day === todayName && l.type !== 'استراحة'
+      );
       if (!todayLecs.length) return;
 
       const nowMin = baghdad.getUTCHours() * 60 + baghdad.getUTCMinutes();
@@ -718,15 +932,24 @@ export default {
 
       if (!alertsToFire.length) return;
 
-      let fired = {};
+      const fired = Object.create(null);
       try {
         const rawFired = await env.PORTAL_KV.get(firedKvKey);
-        if (rawFired) fired = JSON.parse(rawFired) || {};
+        if (rawFired) {
+          const parsedFired = JSON.parse(rawFired);
+          if (parsedFired && typeof parsedFired === 'object' && !Array.isArray(parsedFired)) {
+            for (const [k, v] of Object.entries(parsedFired)) {
+              if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && typeof v === 'number') {
+                fired[k] = v;
+              }
+            }
+          }
+        }
       } catch {
-        fired = {};
+        // Ignore malformed KV entry and start with empty null-prototype map
       }
 
-      const fresh = alertsToFire.filter((a) => !fired[a.key]);
+      const fresh = alertsToFire.filter((a) => !Object.hasOwn(fired, a.key));
       if (!fresh.length) return;
 
       for (const alert of fresh) {
