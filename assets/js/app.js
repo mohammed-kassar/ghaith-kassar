@@ -12,10 +12,10 @@ const STORAGE_KEY = 'iu_ai_portal_v2_cache';
 const THEME_KEY = 'iu_ai_portal_theme';
 const ADMIN_SESSION_KEY = 'iu_ai_portal_cf_session';
 const ADMIN_REMEMBER_KEY = 'iu_ai_portal_cf_remember';
-const NOTIF_PREFS_KEY = 'iu_ai_portal_notif_prefs';
 const NOTIF_LOG_KEY = 'iu_ai_portal_notif_log';
 const NOTIF_FIRED_KEY = 'iu_ai_portal_notif_fired';
 const SEEN_ASSIGNMENTS_KEY = 'iu_ai_portal_seen_assignments';
+const AUTO_NOTIF_PROMPTED_KEY = 'iu_ai_portal_auto_notif_prompted';
 
 const MAX_LECTURES = 100;
 const MAX_ASSIGNMENTS = 100;
@@ -68,12 +68,6 @@ let adminLockoutUntil = 0;
 let isSavingRemote = false;
 
 const notifState = {
-    prefs: {
-        preLecture5m: true,
-        lectureStart: true,
-        newAssignment: true,
-        soundEnabled: true
-    },
     log: [],
     unreadCount: 0,
     firedKeys: {}
@@ -663,25 +657,10 @@ function clearStoredAdminToken() {
 }
 
 /* ==========================================================================
-   Notifications Center (5m Pre-Lecture + Lecture Start + New Assignment)
+   Notifications Center (Automatic: 5m Pre-Lecture + New Assignment)
    ========================================================================== */
 
 function loadNotifState() {
-    try {
-        const rawPrefs = window.localStorage.getItem(NOTIF_PREFS_KEY);
-        if (rawPrefs) {
-            const p = JSON.parse(rawPrefs);
-            if (p && typeof p === 'object') {
-                notifState.prefs.preLecture5m = p.preLecture5m !== false;
-                notifState.prefs.lectureStart = p.lectureStart !== false;
-                notifState.prefs.newAssignment = p.newAssignment !== false;
-                notifState.prefs.soundEnabled = p.soundEnabled !== false;
-            }
-        }
-    } catch {
-        // keep defaults
-    }
-
     try {
         const rawLog = window.localStorage.getItem(NOTIF_LOG_KEY);
         if (rawLog) {
@@ -707,14 +686,6 @@ function loadNotifState() {
         }
     } catch {
         notifState.firedKeys = {};
-    }
-}
-
-function saveNotifPrefs() {
-    try {
-        window.localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(notifState.prefs));
-    } catch {
-        // ignore
     }
 }
 
@@ -762,38 +733,6 @@ function markAllCurrentAssignmentsSeen() {
     saveSeenAssignmentIds(seen);
 }
 
-function playNotificationChime() {
-    if (!notifState.prefs.soundEnabled) return;
-    try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const now = ctx.currentTime;
-
-        const playTone = (freq, startOffset, duration) => {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, now + startOffset);
-            gain.gain.setValueAtTime(0.001, now + startOffset);
-            gain.gain.exponentialRampToValueAtTime(0.08, now + startOffset + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now + startOffset);
-            osc.stop(now + startOffset + duration + 0.02);
-        };
-
-        playTone(587.33, 0, 0.18);
-        playTone(880, 0.14, 0.24);
-        window.setTimeout(() => {
-            ctx.close().catch(() => {});
-        }, 650);
-    } catch {
-        // Autoplay restriction or unsupported audio context
-    }
-}
-
 function updateNotifBadges() {
     const count = notifState.unreadCount;
     ['notif-unread-badge-desktop', 'notif-unread-badge-mobile'].forEach((id) => {
@@ -815,37 +754,79 @@ function updateNotifPermissionUI() {
     if (!statusEl) return;
 
     if (!('Notification' in window)) {
-        statusEl.textContent = 'المتصفح الحالي لا يدعم إشعارات النظام؛ ستصلك التنبيهات داخل المنصة فقط.';
+        statusEl.textContent = 'المتصفح الحالي لا يدعم إشعارات النظام؛ ستجد النشاطات والواجبات هنا داخل المركز.';
         if (enableBtn) enableBtn.classList.add('hidden');
         return;
     }
 
     const perm = Notification.permission;
     if (perm === 'granted') {
-        statusEl.textContent = 'إشعارات المتصفح مفعّلة بنجاح على هذا الجهاز.';
+        statusEl.textContent = 'التنبيهات التلقائية مفعّلة: قبل المحاضرة بـ 5 دقائق وعند إضافة واجب جديد.';
         if (enableBtn) enableBtn.classList.add('hidden');
     } else if (perm === 'denied') {
         statusEl.textContent = 'إذن الإشعارات مرفوض من إعدادات المتصفح. يمكنك إعادة تفعيله من أيقونة القفل بجانب الرابط.';
         if (enableBtn) enableBtn.classList.add('hidden');
     } else {
-        statusEl.textContent = 'اضغط «تفعيل إشعارات المتصفح» لتصلك التنبيهات حتى لو كان التبويب في الخلفية.';
+        statusEl.textContent = 'اضغط «تفعيل الإشعارات» مرة واحدة أو ثبّت التطبيق لتصلك التنبيهات تلقائياً.';
         if (enableBtn) enableBtn.classList.remove('hidden');
     }
 }
 
-function syncNotifPreferenceCheckboxes() {
-    const pre5El = document.getElementById('pref-notif-pre5');
-    const startEl = document.getElementById('pref-notif-start');
-    const assignEl = document.getElementById('pref-notif-assignment');
-    const soundEl = document.getElementById('pref-notif-sound');
-    if (pre5El) pre5El.checked = notifState.prefs.preLecture5m;
-    if (startEl) startEl.checked = notifState.prefs.lectureStart;
-    if (assignEl) assignEl.checked = notifState.prefs.newAssignment;
-    if (soundEl) soundEl.checked = notifState.prefs.soundEnabled;
+function renderNotifLatestAssignments() {
+    const container = document.getElementById('notifications-latest-assignments');
+    const countBadge = document.getElementById('notifications-active-assignments-count');
+    if (!container) return;
+
+    const nowMs = Date.now();
+    const active = sortAssignmentsByDue(
+        state.assignments.filter((item) => !getAssignmentDeadlineStatus(item, nowMs).isExpired)
+    );
+
+    if (countBadge) {
+        countBadge.textContent = `${active.length} متاح`;
+    }
+
+    if (!active.length) {
+        container.innerHTML = `
+            <div class="empty-state-box py-5">
+                <i data-lucide="check-circle-2" class="w-6 h-6 text-emerald-500 mb-1.5"></i>
+                <p class="text-xs font-bold text-slate-500 dark:text-slate-400">لا توجد واجبات متاحة حالياً.</p>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = active.map((item) => {
+        const status = getAssignmentDeadlineStatus(item, nowMs);
+        const dueTimeFormatted = formatTime12h(item.dueTime || '23:59');
+        return `
+            <button type="button" data-notif-tab="assignments" class="notif-log-item">
+                <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 text-violet-600 dark:text-violet-300 bg-violet-500/15">
+                    <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+                </span>
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-start justify-between gap-2">
+                        <p class="text-xs font-extrabold text-slate-900 dark:text-white leading-snug truncate">${escapeHtml(item.title)}</p>
+                        <span class="countdown-pill shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold" data-countdown-deadline="${status.deadlineMs}">
+                            ${escapeHtml(status.countdownText)}
+                        </span>
+                    </div>
+                    <p class="text-[11px] font-semibold text-blue-700 dark:text-cyan-300 mt-0.5 truncate">${escapeHtml(item.subject)}</p>
+                    <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">آخر موعد: ${escapeHtml(item.due)} • ${escapeHtml(dueTimeFormatted)}</p>
+                </div>
+            </button>
+        `;
+    }).join('');
 }
 
 function renderNotifLog() {
+    renderNotifLatestAssignments();
+
     const listEl = document.getElementById('notifications-log-list');
+    const clearBtn = document.getElementById('clear-notif-log-btn');
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', notifState.log.length === 0);
+    }
     if (!listEl) return;
 
     if (!notifState.log.length) {
@@ -861,15 +842,15 @@ function renderNotifLog() {
 
     const iconMap = {
         pre5: { icon: 'clock', cls: 'text-amber-500 bg-amber-500/15' },
-        start: { icon: 'radio', cls: 'text-emerald-500 bg-emerald-500/15' },
         assignment: { icon: 'clipboard-list', cls: 'text-violet-500 bg-violet-500/15' },
-        test: { icon: 'bell-ring', cls: 'text-cyan-500 bg-cyan-500/15' }
+        info: { icon: 'bell-ring', cls: 'text-cyan-500 bg-cyan-500/15' }
     };
 
     listEl.innerHTML = notifState.log.map((entry) => {
-        const meta = iconMap[entry.category] || iconMap.test;
+        const meta = iconMap[entry.category] || iconMap.info;
+        const targetTab = entry.tab || (entry.category === 'assignment' ? 'assignments' : entry.category === 'pre5' ? 'schedule' : 'dashboard');
         return `
-            <div class="notif-log-item">
+            <button type="button" data-notif-tab="${escapeHtml(targetTab)}" class="notif-log-item">
                 <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${meta.cls}">
                     <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
                 </span>
@@ -880,13 +861,13 @@ function renderNotifLog() {
                     </div>
                     <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">${escapeHtml(entry.body)}</p>
                 </div>
-            </div>
+            </button>
         `;
     }).join('');
     refreshIcons();
 }
 
-function dispatchPortalNotification({ key, title, body, category = 'test', tab = 'dashboard', showToastAlert = true }) {
+function dispatchPortalNotification({ key, title, body, category = 'info', tab = 'dashboard', showToastAlert = true }) {
     if (key) {
         if (notifState.firedKeys[key]) return false;
         notifState.firedKeys[key] = Date.now();
@@ -898,6 +879,7 @@ function dispatchPortalNotification({ key, title, body, category = 'test', tab =
         title: sanitizeText(title, 100),
         body: sanitizeText(body, 220),
         category,
+        tab: tab || 'dashboard',
         time: formatClockHHMM(new Date())
     };
     notifState.log.unshift(entry);
@@ -910,7 +892,6 @@ function dispatchPortalNotification({ key, title, body, category = 'test', tab =
     if (showToastAlert) {
         showToast(`${entry.title}: ${entry.body}`, 'info');
     }
-    playNotificationChime();
 
     if ('Notification' in window && Notification.permission === 'granted') {
         try {
@@ -946,24 +927,13 @@ function checkLectureNotifications() {
         const startM = timeToMinutes(lec.start);
         const diff = startM - nowMinutes;
 
-        if (notifState.prefs.preLecture5m && diff > 0 && diff <= 5) {
+        if (diff > 0 && diff <= 5) {
             const key = `${todayKey}:pre5:${lec.id}:${lec.start}`;
             dispatchPortalNotification({
                 key,
                 title: `تذكير: محاضرة بعد ${formatDurationMinutes(diff)}`,
                 body: `${lec.subject}${lec.room && lec.room !== '-' ? ` — ${lec.room}` : ''} (${lec.start})`,
                 category: 'pre5',
-                tab: 'schedule'
-            });
-        }
-
-        if (notifState.prefs.lectureStart && nowMinutes >= startM && nowMinutes <= startM + 2) {
-            const key = `${todayKey}:start:${lec.id}:${lec.start}`;
-            dispatchPortalNotification({
-                key,
-                title: 'بدأت المحاضرة الآن',
-                body: `${lec.subject}${lec.room && lec.room !== '-' ? ` — ${lec.room}` : ''} (${lec.start} - ${lec.end})`,
-                category: 'start',
                 tab: 'schedule'
             });
         }
@@ -981,7 +951,7 @@ function detectAndNotifyNewAssignments(assignments, shouldNotify = true) {
     }
 
     const nowMs = Date.now();
-    if (shouldNotify && notifState.prefs.newAssignment) {
+    if (shouldNotify) {
         for (const item of assignments) {
             const numId = Number(item.id);
             if (!seenIds.has(numId) && !getAssignmentDeadlineStatus(item, nowMs).isExpired) {
@@ -1046,6 +1016,7 @@ function initPwaInstall() {
         deferredInstallPrompt = null;
         setInstallButtonsVisibility(false);
         showToast('تم تثبيت التطبيق على جهازك بنجاح!', 'success');
+        autoEnableNotifications({ silent: false, showSuccessToast: true });
     });
 }
 
@@ -1058,6 +1029,7 @@ async function handleInstallAppClick() {
             if (choice && choice.outcome === 'accepted') {
                 setInstallButtonsVisibility(false);
                 showToast('جارٍ تثبيت التطبيق على جهازك...', 'success');
+                autoEnableNotifications({ silent: false, showSuccessToast: false });
             }
         } catch {
             openModal('install-guide-modal');
@@ -1113,9 +1085,9 @@ async function refreshPushSubscriptionStatusUI() {
     }
     const sub = await getCurrentPushSubscription();
     if (sub) {
-        updatePushStatusUI('حالة الاشتراك بالخلفية: مفعّل ✓ (تصلك الإشعارات حتى لو التطبيق مغلق)', 'ok');
+        updatePushStatusUI('حالة الاشتراك بالخلفية: مفعّل ✓ (تصلك الإشعارات تلقائياً حتى لو التطبيق مغلق)', 'ok');
     } else {
-        updatePushStatusUI('حالة الاشتراك بالخلفية: غير مفعّل بعد — اضغط «تفعيل إشعارات المتصفح».', 'muted');
+        updatePushStatusUI('حالة الاشتراك بالخلفية: غير مفعّل بعد — اضغط «تفعيل الإشعارات» أو ثبّت التطبيق.', 'muted');
     }
 }
 
@@ -1139,9 +1111,9 @@ async function subscribeToWebPush() {
             body: JSON.stringify({
                 subscription: sub.toJSON(),
                 prefs: {
-                    preLecture5m: notifState.prefs.preLecture5m,
-                    lectureStart: notifState.prefs.lectureStart,
-                    newAssignment: notifState.prefs.newAssignment
+                    preLecture5m: true,
+                    lectureStart: false,
+                    newAssignment: true
                 }
             })
         });
@@ -1156,24 +1128,47 @@ async function subscribeToWebPush() {
     }
 }
 
-async function syncPushPreferencesToServer() {
-    const sub = await getCurrentPushSubscription();
-    if (!sub) return;
+async function autoEnableNotifications({ silent = false, showSuccessToast = false } = {}) {
+    if (!('Notification' in window)) {
+        return { ok: false, reason: 'unsupported' };
+    }
     try {
-        await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/push/subscribe`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                subscription: sub.toJSON(),
-                prefs: {
-                    preLecture5m: notifState.prefs.preLecture5m,
-                    lectureStart: notifState.prefs.lectureStart,
-                    newAssignment: notifState.prefs.newAssignment
-                }
-            })
-        });
+        if (Notification.permission === 'granted') {
+            const pushRes = await subscribeToWebPush();
+            updateNotifPermissionUI();
+            await refreshPushSubscriptionStatusUI();
+            return pushRes;
+        }
+        if (Notification.permission !== 'default' || silent) {
+            updateNotifPermissionUI();
+            return { ok: false, reason: Notification.permission };
+        }
+        const result = await Notification.requestPermission();
+        updateNotifPermissionUI();
+        if (result === 'granted') {
+            const pushRes = await subscribeToWebPush();
+            if (showSuccessToast) {
+                showToast('تم تفعيل التنبيهات التلقائية بنجاح: قبل المحاضرات بـ 5 دقائق وعند إضافة الواجبات.', 'success');
+            }
+            dispatchPortalNotification({
+                key: null,
+                title: 'التنبيهات التلقائية مفعّلة',
+                body: 'ستصلك إشعارات قبل المحاضرات بـ 5 دقائق وعند إضافة واجب جديد فقط.',
+                category: 'info',
+                tab: 'dashboard',
+                showToastAlert: false
+            });
+            return pushRes;
+        }
+        if (showSuccessToast) {
+            showToast('لم يتم منح إذن الإشعارات.', 'warning');
+        }
+        return { ok: false, reason: result };
     } catch {
-        // Ignore offline preference sync error
+        if (showSuccessToast) {
+            showToast('تعذّر طلب إذن الإشعارات.', 'error');
+        }
+        return { ok: false, reason: 'error' };
     }
 }
 
@@ -1182,40 +1177,12 @@ function openNotificationsModal() {
     updateNotifBadges();
     updateNotifPermissionUI();
     refreshPushSubscriptionStatusUI();
-    syncNotifPreferenceCheckboxes();
     renderNotifLog();
     openModal('notifications-modal');
 }
 
 async function handleEnableBrowserNotifications() {
-    if (!('Notification' in window)) {
-        showToast('متصفحك لا يدعم إشعارات النظام.', 'warning');
-        return;
-    }
-    try {
-        const result = await Notification.requestPermission();
-        updateNotifPermissionUI();
-        if (result === 'granted') {
-            const pushRes = await subscribeToWebPush();
-            if (pushRes.ok) {
-                showToast('تم تفعيل إشعارات الخلفية بنجاح! ستصلك التنبيهات حتى عند إغلاق التطبيق.', 'success');
-            } else {
-                showToast('تم تفعيل إشعارات المتصفح. لتلقيها بالخلفية تأكد من فتح/تثبيت التطبيق.', 'info');
-            }
-            dispatchPortalNotification({
-                key: null,
-                title: 'الإشعارات مفعّلة',
-                body: 'ستصلك تنبيهات قبل المحاضرات بـ 5 دقائق، وعند بدئها، وعند إضافة واجب جديد.',
-                category: 'test',
-                tab: 'dashboard',
-                showToastAlert: false
-            });
-        } else {
-            showToast('لم يتم منح إذن إشعارات المتصفح.', 'warning');
-        }
-    } catch {
-        showToast('تعذّر طلب إذن الإشعارات.', 'error');
-    }
+    await autoEnableNotifications({ silent: false, showSuccessToast: true });
 }
 
 /* ==========================================================================
@@ -2719,32 +2686,10 @@ function bindEvents() {
     document.getElementById('install-app-btn-desktop')?.addEventListener('click', handleInstallAppClick);
     document.getElementById('install-app-btn-mobile')?.addEventListener('click', handleInstallAppClick);
 
-    // Notifications center buttons & preferences
+    // Notifications center buttons & delegated activity links
     document.getElementById('notifications-btn-desktop')?.addEventListener('click', openNotificationsModal);
     document.getElementById('notifications-btn-mobile')?.addEventListener('click', openNotificationsModal);
     document.getElementById('enable-browser-notif-btn')?.addEventListener('click', handleEnableBrowserNotifications);
-    document.getElementById('test-notif-btn')?.addEventListener('click', async () => {
-        const sub = await getCurrentPushSubscription();
-        if (sub) {
-            try {
-                await fetch(`${PORTAL_API_CONFIG.baseUrl}/api/push/test`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ subscription: sub.toJSON() })
-                });
-            } catch {
-                // Fallback to local notification toast below
-            }
-        }
-        dispatchPortalNotification({
-            key: null,
-            title: 'إشعار تجريبي',
-            body: 'نظام التنبيهات يعمل بنجاح: قبل المحاضرة بـ 5 دقائق، وعند بدئها، وعند إضافة واجب جديد.',
-            category: 'test',
-            tab: 'dashboard',
-            showToastAlert: true
-        });
-    });
     document.getElementById('clear-notif-log-btn')?.addEventListener('click', () => {
         notifState.log = [];
         notifState.unreadCount = 0;
@@ -2752,24 +2697,14 @@ function bindEvents() {
         updateNotifBadges();
         renderNotifLog();
     });
-    document.getElementById('pref-notif-pre5')?.addEventListener('change', (event) => {
-        notifState.prefs.preLecture5m = Boolean(event.target.checked);
-        saveNotifPrefs();
-        syncPushPreferencesToServer();
-    });
-    document.getElementById('pref-notif-start')?.addEventListener('change', (event) => {
-        notifState.prefs.lectureStart = Boolean(event.target.checked);
-        saveNotifPrefs();
-        syncPushPreferencesToServer();
-    });
-    document.getElementById('pref-notif-assignment')?.addEventListener('change', (event) => {
-        notifState.prefs.newAssignment = Boolean(event.target.checked);
-        saveNotifPrefs();
-        syncPushPreferencesToServer();
-    });
-    document.getElementById('pref-notif-sound')?.addEventListener('change', (event) => {
-        notifState.prefs.soundEnabled = Boolean(event.target.checked);
-        saveNotifPrefs();
+    document.getElementById('notifications-modal')?.addEventListener('click', (event) => {
+        const linkBtn = event.target.closest('[data-notif-tab]');
+        if (!linkBtn) return;
+        const targetTab = linkBtn.getAttribute('data-notif-tab');
+        if (targetTab) {
+            closeModal('notifications-modal');
+            switchTab(targetTab);
+        }
     });
 
     // Manual sync refresh button
@@ -2926,7 +2861,6 @@ async function init() {
     bindEvents();
     updateNotifBadges();
     updateNotifPermissionUI();
-    syncNotifPreferenceCheckboxes();
     renderNotifLog();
     renderAll();
 
@@ -2934,6 +2868,24 @@ async function init() {
     switchTab(['dashboard', 'schedule', 'assignments', 'materials'].includes(urlTab) ? urlTab : 'dashboard');
 
     await registerServiceWorker();
+    if ('Notification' in window && Notification.permission === 'granted') {
+        await subscribeToWebPush();
+    } else if (isStandaloneMode() && 'Notification' in window && Notification.permission === 'default') {
+        try {
+            if (!window.localStorage.getItem(AUTO_NOTIF_PROMPTED_KEY)) {
+                document.addEventListener('click', () => {
+                    try {
+                        window.localStorage.setItem(AUTO_NOTIF_PROMPTED_KEY, '1');
+                    } catch {
+                        // ignore
+                    }
+                    autoEnableNotifications({ silent: false, showSuccessToast: true });
+                }, { once: true });
+            }
+        } catch {
+            // ignore
+        }
+    }
     await refreshPushSubscriptionStatusUI();
     await restoreAdminSessionIfPresent();
     await syncSharedData({ notifyNewAssignments: true });
@@ -2951,7 +2903,7 @@ async function init() {
     // Tick live assignment deadline countdown timers every second
     window.setInterval(tickAssignmentCountdowns, 1000);
 
-    // Check pre-lecture (5m) and lecture start notifications every 20 seconds
+    // Check 5m pre-lecture notifications every 20 seconds
     window.setInterval(checkLectureNotifications, LECTURE_NOTIF_INTERVAL_MS);
 
     // Poll shared GitHub-backed data periodically for new assignments/updates

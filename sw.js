@@ -2,7 +2,7 @@
    منصة طلبة هندسة الذكاء الاصطناعي — Service Worker (PWA + Web Push)
    ========================================================================== */
 
-const CACHE_NAME = 'iu-ai-portal-shell-v1';
+const CACHE_NAME = 'iu-ai-portal-shell-v2';
 const APP_SHELL = [
   './',
   'index.html',
@@ -46,13 +46,15 @@ self.addEventListener('fetch', (event) => {
   // Never cache dynamic ZIP downloads or live JSON data aggressively
   if (url.pathname.endsWith('.zip')) return;
 
-  const isDocumentOrJson =
+  const isDocumentOrAsset =
     req.mode === 'navigate' ||
     url.pathname.endsWith('.html') ||
     url.pathname.endsWith('.json') ||
-    url.pathname.endsWith('.webmanifest');
+    url.pathname.endsWith('.webmanifest') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css');
 
-  if (isDocumentOrJson) {
+  if (isDocumentOrAsset) {
     event.respondWith(
       fetch(req)
         .then((res) => {

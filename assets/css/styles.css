@@ -901,34 +901,23 @@ html.dark .sync-pill-error {
   padding: 0 0.2rem;
 }
 
-.notif-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.65rem 0.85rem;
-  border-radius: 0.85rem;
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-elevated);
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  cursor: pointer;
-  transition: border-color 0.18s ease, background-color 0.18s ease;
-}
-
-.notif-toggle-row:hover {
-  border-color: rgba(59, 130, 246, 0.35);
-}
-
 .notif-log-item {
   display: flex;
   align-items: flex-start;
   gap: 0.7rem;
+  width: 100%;
   padding: 0.7rem 0.85rem;
   border-radius: 0.85rem;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-elevated);
+  text-align: right;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.15s ease;
+}
+
+.notif-log-item:hover {
+  border-color: rgba(59, 130, 246, 0.38);
+  background: var(--bg-hover);
 }
 
 /* Reduced Motion Respect */

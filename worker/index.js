@@ -366,9 +366,8 @@ function normalizeSubscription(rawSub, rawPrefs) {
     return null;
   }
   const prefs = {
-    preLecture5m: rawPrefs?.preLecture5m !== false,
-    lectureStart: rawPrefs?.lectureStart !== false,
-    newAssignment: rawPrefs?.newAssignment !== false
+    preLecture5m: true,
+    newAssignment: true
   };
   return {
     endpoint,
@@ -712,17 +711,6 @@ export default {
               body: `${lec.subject}${lec.room && lec.room !== '-' ? ` — ${lec.room}` : ''} (${lec.start})`,
               tab: 'schedule',
               tag: `pre5-${dateKey}-${lec.id}`
-            }
-          });
-        } else if (nowMin === startMin) {
-          alertsToFire.push({
-            key: `start:${lec.id}:${lec.start}`,
-            prefKey: 'lectureStart',
-            payload: {
-              title: 'بدأت المحاضرة الآن',
-              body: `${lec.subject}${lec.room && lec.room !== '-' ? ` — ${lec.room}` : ''} (${lec.start} - ${lec.end})`,
-              tab: 'schedule',
-              tag: `start-${dateKey}-${lec.id}`
             }
           });
         }
