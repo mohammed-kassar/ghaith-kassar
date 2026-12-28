@@ -50,3 +50,87 @@ export const DEFAULT_ASSIGNMENTS = [
     { id: 103, title: 'ملخص حول تطبيقات الذكاء الاصطناعي الحديثة', subject: 'Introduction to AI (مقدمة في الذكاء الاصطناعي)', due: '2026-12-30', dueTime: '23:59', notes: 'تقرير موجز يتناول أبرز تطبيقات الذكاء الاصطناعي في الهندسة والطب.' },
     { id: 104, title: 'تمارين المصفوفات والجبر الخطي (Mathematics I)', subject: 'Mathematics I (الرياضيات I)', due: '2026-12-24', dueTime: '23:59', notes: 'مجموعة التمارين الأولى الخاصة بالعمليات على المصفوفات والمحددات.' }
 ];
+
+export const COURSE_MATERIALS = [
+    {
+        id: 'dc-circuit-analysis',
+        subjectAr: 'تحليل دوائر التيار المستمر',
+        subjectEn: 'DC Circuit Analysis',
+        professor: 'Mr. Maytham Azhar',
+        description: 'محاضرات النظري وتجارب المختبر (قانون أوم، كيرشوف، التوالي والتوازي، ستار-دلتا، والقدرة والطاقة).',
+        accent: 'blue',
+        format: 'PPTX',
+        zipFileName: 'dc-circuit-analysis.zip',
+        zipPath: 'assets/materials/dc-circuit-analysis.zip',
+        sizeLabel: '3.52 MB',
+        files: [
+            { name: 'DC_Week1_Lecture_EN_Student.pptx', label: 'Week 1 Lecture (EN)', category: 'محاضرة', ext: 'PPTX' },
+            { name: 'DC_Week2_Lecture_EN_Student.pptx', label: 'Week 2 Lecture (EN)', category: 'محاضرة', ext: 'PPTX' },
+            { name: 'DC_Week4_Kirchhoff_Student.pptx', label: 'Week 4 — Kirchhoff Laws', category: 'محاضرة', ext: 'PPTX' },
+            { name: 'DC_Week5_Power_Energy.pptx', label: 'Week 5 — Power & Energy', category: 'محاضرة', ext: 'PPTX' },
+            { name: 'DC_Lab1_Series_Parallel_Student.pptx', label: 'Lab 1 — Series & Parallel Circuits', category: 'مختبر', ext: 'PPTX' },
+            { name: 'DC Lab2 Ohms Law Student.pptx', label: "Lab 2 — Ohm's Law", category: 'مختبر', ext: 'PPTX' },
+            { name: 'DC_Lab3_Ohms_Law_Multisim_Student.pptx', label: "Lab 3 — Ohm's Law (Multisim)", category: 'مختبر', ext: 'PPTX' },
+            { name: 'DC_Lab4_Kirchhoff_Student.pptx', label: 'Lab 4 — Kirchhoff Laws', category: 'مختبر', ext: 'PPTX' },
+            { name: 'DC_Lab5_Kirchhoff_Multisim.pptx', label: 'Lab 5 — Kirchhoff (Multisim)', category: 'مختبر', ext: 'PPTX' },
+            { name: 'DC_Lab6_Star_Delta_Multisim_Student.pptx', label: 'Lab 6 — Star-Delta (Multisim)', category: 'مختبر', ext: 'PPTX' }
+        ]
+    },
+    {
+        id: 'digital-logic',
+        subjectAr: 'المنطق الرقمي',
+        subjectEn: 'Digital Logic',
+        professor: 'Mr. Ahmed Salim',
+        description: 'ملازم المحاضرات النظرية (1–3) وأدلة المختبر العملية (Lab 1–4) بصيغة PDF.',
+        accent: 'violet',
+        format: 'PDF',
+        zipFileName: 'digital-logic.zip',
+        zipPath: 'assets/materials/digital-logic.zip',
+        sizeLabel: '12.77 MB',
+        files: [
+            { name: 'Digital Logic 1.pdf', label: 'Digital Logic — Lecture 1', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Digital Logic 2.pdf', label: 'Digital Logic — Lecture 2', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Digital Logic 3.pdf', label: 'Digital Logic — Lecture 3', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Digital Logic Lab 1.pdf', label: 'Digital Logic — Lab 1', category: 'مختبر', ext: 'PDF' },
+            { name: 'Digital Logic Lab 2.pdf', label: 'Digital Logic — Lab 2', category: 'مختبر', ext: 'PDF' },
+            { name: 'Digital Logic Lab 3.pdf', label: 'Digital Logic — Lab 3', category: 'مختبر', ext: 'PDF' },
+            { name: 'Digital Logic Lab 4.pdf', label: 'Digital Logic — Lab 4', category: 'مختبر', ext: 'PDF' }
+        ]
+    },
+    {
+        id: 'mathematics-1',
+        subjectAr: 'الرياضيات I',
+        subjectEn: 'Mathematics I',
+        professor: 'Mr. Ihab Mahdi',
+        description: 'أجزاء المصفوفات (Matrices) والمحددات والمعكوس (Determinants & Inverse) كاملة بصيغة PDF.',
+        accent: 'cyan',
+        format: 'PDF',
+        zipFileName: 'mathematics-1.zip',
+        zipPath: 'assets/materials/mathematics-1.zip',
+        sizeLabel: '6.75 MB',
+        files: [
+            { name: 'Lecture1_Matrices_Part1.pdf', label: 'Lecture 1 — Matrices (Part 1)', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Lecture1_Matrices_Part2.pdf', label: 'Lecture 1 — Matrices (Part 2)', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Lecture1 Matrices Part3.pdf', label: 'Lecture 1 — Matrices (Part 3)', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Lecture2 Determinants Inverse Part1.pdf', label: 'Lecture 2 — Determinants & Inverse (Part 1)', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Lecture2 Determinants Inverse Part2.pdf', label: 'Lecture 2 — Determinants & Inverse (Part 2)', category: 'محاضرة', ext: 'PDF' },
+            { name: 'Lecture2 Determinants Inverse Part3.pdf', label: 'Lecture 2 — Determinants & Inverse (Part 3)', category: 'محاضرة', ext: 'PDF' }
+        ]
+    },
+    {
+        id: 'english-language-1',
+        subjectAr: 'اللغة الإنجليزية I',
+        subjectEn: 'English Language I',
+        professor: '',
+        description: 'الملزمة الرئيسية لمادة اللغة الإنجليزية وملف القصة والفقرات والحوار.',
+        accent: 'amber',
+        format: 'PDF',
+        zipFileName: 'english-language-1.zip',
+        zipPath: 'assets/materials/english-language-1.zip',
+        sizeLabel: '416 KB',
+        files: [
+            { name: 'ENGLISH LANGUAGE ملزمة .pdf', label: 'ملزمة اللغة الإنجليزية الرئيسية', category: 'ملزمة', ext: 'PDF' },
+            { name: 'The Story -paragraph-dialoge.pdf', label: 'The Story — Paragraph & Dialogue', category: 'ملزمة', ext: 'PDF' }
+        ]
+    }
+];

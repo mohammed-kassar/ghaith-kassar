@@ -5,7 +5,8 @@ import {
     AI_QUOTES,
     STAGE_ONE_SUBJECTS,
     DEFAULT_LECTURES,
-    DEFAULT_ASSIGNMENTS
+    DEFAULT_ASSIGNMENTS,
+    COURSE_MATERIALS
 } from './data.js';
 
 const STORAGE_KEY = 'iu_ai_portal_v1';
@@ -46,6 +47,7 @@ const state = {
         status: 'all',
         search: ''
     },
+    materialsSearch: '',
     isAdmin: false,
     quoteIndex: 0
 };
@@ -690,12 +692,15 @@ function handleResetDefaults() {
     state.lectures = cloneData(DEFAULT_LECTURES);
     state.assignments = cloneData(DEFAULT_ASSIGNMENTS);
     state.filters = { subject: 'all', status: 'all', search: '' };
+    state.materialsSearch = '';
     state.selectedDay = 'all';
 
     const searchInput = document.getElementById('assignment-search');
     const statusSelect = document.getElementById('assignment-status-filter');
+    const materialsSearchInput = document.getElementById('materials-search');
     if (searchInput) searchInput.value = '';
     if (statusSelect) statusSelect.value = 'all';
+    if (materialsSearchInput) materialsSearchInput.value = '';
 
     saveData();
     renderAll();
@@ -707,7 +712,7 @@ function handleResetDefaults() {
    ========================================================================== */
 
 function switchTab(tabName) {
-    const allowed = ['dashboard', 'schedule', 'assignments'];
+    const allowed = ['dashboard', 'schedule', 'assignments', 'materials'];
     if (!allowed.includes(tabName)) return;
     state.activeTab = tabName;
 
@@ -733,9 +738,19 @@ function switchTab(tabName) {
         renderSchedule();
     } else if (tabName === 'assignments') {
         renderAssignments();
+    } else if (tabName === 'materials') {
+        renderMaterials();
     }
 
     refreshIcons();
+}
+
+function updateMaterialsBadges() {
+    const count = String(COURSE_MATERIALS.length);
+    const sidebarBadge = document.getElementById('sidebar-materials-badge');
+    const mobileBadge = document.getElementById('mobile-materials-badge');
+    if (sidebarBadge) sidebarBadge.textContent = count;
+    if (mobileBadge) mobileBadge.textContent = count;
 }
 
 function updateAssignmentBadges() {
@@ -1739,6 +1754,167 @@ function handleDeleteAssignment(assignmentId) {
 }
 
 /* ==========================================================================
+   Courses & Study Materials Rendering
+   ========================================================================== */
+
+const MATERIAL_ACCENTS = {
+    blue: {
+        bar: 'from-blue-600 via-cyan-500 to-blue-400',
+        iconWrap: 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+    },
+    violet: {
+        bar: 'from-violet-600 via-indigo-500 to-purple-400',
+        iconWrap: 'bg-violet-500/15 text-violet-600 dark:text-violet-400'
+    },
+    cyan: {
+        bar: 'from-cyan-600 via-blue-500 to-teal-400',
+        iconWrap: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
+    },
+    amber: {
+        bar: 'from-amber-500 via-orange-500 to-yellow-400',
+        iconWrap: 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+    }
+};
+
+function renderMaterials() {
+    updateMaterialsBadges();
+
+    const listEl = document.getElementById('materials-list');
+    const countBadge = document.getElementById('materials-count-badge');
+    const filesBadge = document.getElementById('materials-files-badge');
+    if (!listEl) return;
+
+    const query = (state.materialsSearch || '').trim().toLowerCase();
+    const filtered = COURSE_MATERIALS.filter((item) => {
+        if (!query) return true;
+        const filesHaystack = (item.files || [])
+            .map((f) => `${f.name} ${f.label} ${f.category}`)
+            .join(' ');
+        const haystack = `${item.subjectAr} ${item.subjectEn} ${item.professor || ''} ${item.description || ''} ${filesHaystack}`.toLowerCase();
+        return haystack.includes(query);
+    });
+
+    const totalCourses = COURSE_MATERIALS.length;
+    const totalFilesAll = COURSE_MATERIALS.reduce((sum, item) => sum + (item.files?.length || 0), 0);
+    const displayedFiles = filtered.reduce((sum, item) => sum + (item.files?.length || 0), 0);
+
+    if (countBadge) {
+        countBadge.textContent = query
+            ? `${filtered.length} من ${totalCourses} مواد`
+            : `${totalCourses} مواد`;
+    }
+    if (filesBadge) {
+        filesBadge.textContent = query
+            ? `${displayedFiles} من ${totalFilesAll} ملف`
+            : `${totalFilesAll} ملف`;
+    }
+
+    if (!filtered.length) {
+        listEl.innerHTML = `
+            <div class="empty-state-box xl:col-span-2">
+                <span class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-cyan-500/15 text-cyan-500 mb-3">
+                    <i data-lucide="folder-search" class="w-6 h-6"></i>
+                </span>
+                <p class="text-sm font-extrabold text-slate-800 dark:text-slate-100">لا توجد مواد أو ملازم مطابقة للبحث</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">جرّب البحث باسم المادة أو رقم المحاضرة أو المختبر.</p>
+            </div>
+        `;
+        refreshIcons();
+        return;
+    }
+
+    listEl.innerHTML = filtered.map((item) => {
+        const accent = MATERIAL_ACCENTS[item.accent] || MATERIAL_ACCENTS.blue;
+        const files = Array.isArray(item.files) ? item.files : [];
+        const fileRowsHtml = files.map((file) => {
+            const isPptx = String(file.ext || '').toUpperCase() === 'PPTX';
+            const iconName = isPptx ? 'presentation' : 'file-text';
+            const badgeClass = file.category === 'مختبر'
+                ? 'badge-practical'
+                : file.category === 'ملزمة'
+                    ? 'badge-break'
+                    : 'badge-theory';
+
+            return `
+                <div class="material-file-row">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <i data-lucide="${iconName}" class="w-4 h-4 shrink-0 text-slate-400 dark:text-slate-500"></i>
+                        <div class="min-w-0">
+                            <p class="font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(file.label)}</p>
+                            <p class="font-latin text-[11px] text-slate-500 dark:text-slate-400 truncate" dir="ltr">${escapeHtml(file.name)}</p>
+                        </div>
+                    </div>
+                    <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeClass}">
+                        ${escapeHtml(file.category)}
+                    </span>
+                </div>
+            `;
+        }).join('');
+
+        return `
+            <article class="glass-card card-interactive rounded-2xl p-5 sm:p-6 flex flex-col gap-4 relative overflow-hidden">
+                <div class="absolute top-0 inset-x-0 h-1 bg-gradient-to-l ${accent.bar}"></div>
+
+                <div class="flex items-start justify-between gap-3">
+                    <div class="flex items-start gap-3 min-w-0">
+                        <span class="inline-flex items-center justify-center w-11 h-11 rounded-xl shrink-0 ${accent.iconWrap}">
+                            <i data-lucide="folder-archive" class="w-5 h-5"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <h3 class="text-lg font-black text-slate-900 dark:text-white leading-snug">
+                                ${escapeHtml(item.subjectAr)}
+                            </h3>
+                            <p class="font-latin text-xs font-semibold text-blue-700 dark:text-cyan-300 mt-0.5">
+                                ${escapeHtml(item.subjectEn)}
+                            </p>
+                        </div>
+                    </div>
+                    <span class="shrink-0 tabular-nums inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-300/60 dark:border-white/15">
+                        ${escapeHtml(item.sizeLabel)}
+                    </span>
+                </div>
+
+                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    ${escapeHtml(item.description)}
+                </p>
+
+                <div class="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                    <span class="tabular-nums inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-500/12 text-blue-700 dark:text-blue-300 border border-blue-500/25">
+                        <i data-lucide="files" class="w-3 h-3"></i>
+                        ${files.length} ملفات
+                    </span>
+                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-violet-500/12 text-violet-700 dark:text-violet-300 border border-violet-500/25 font-latin">
+                        ${escapeHtml(item.format)} &bull; ZIP
+                    </span>
+                    ${item.professor ? `
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/12 text-amber-800 dark:text-amber-300 border border-amber-500/25">
+                            <i data-lucide="user-round" class="w-3 h-3"></i>
+                            ${escapeHtml(item.professor)}
+                        </span>
+                    ` : ''}
+                </div>
+
+                <div class="material-files-list" role="list" aria-label="قائمة الملفات داخل ${escapeHtml(item.subjectAr)}">
+                    ${fileRowsHtml}
+                </div>
+
+                <a
+                    href="${escapeHtml(item.zipPath)}"
+                    download="${escapeHtml(item.zipFileName)}"
+                    class="btn-download-zip mt-auto"
+                >
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>تحميل ملازم المادة مضغوطة (.ZIP)</span>
+                    <span class="tabular-nums text-xs opacity-90 font-latin">(${escapeHtml(item.sizeLabel)})</span>
+                </a>
+            </article>
+        `;
+    }).join('');
+
+    refreshIcons();
+}
+
+/* ==========================================================================
    Event Wiring & Initialization
    ========================================================================== */
 
@@ -1848,6 +2024,12 @@ function bindEvents() {
         renderAssignments();
     });
 
+    // Materials live search
+    document.getElementById('materials-search')?.addEventListener('input', (event) => {
+        state.materialsSearch = event.target.value || '';
+        renderMaterials();
+    });
+
     // Modal close buttons
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1878,6 +2060,7 @@ function renderAll() {
     renderDashboard();
     renderSchedule();
     renderAssignments();
+    renderMaterials();
     updateAdminUI();
     refreshIcons();
 }

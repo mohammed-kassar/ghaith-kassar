@@ -70,7 +70,7 @@
         </div>
       </div>
 
-      <!-- Primary Desktop Navigation (STRICTLY 3 TABS) -->
+      <!-- Primary Desktop Navigation (4 Tabs) -->
       <nav id="desktop-nav" class="flex-1 p-4 space-y-2 overflow-y-auto" aria-label="التنقل الرئيسي">
         <p class="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           الأقسام الرئيسية
@@ -99,6 +99,17 @@
             id="sidebar-assignments-badge"
             class="tabular-nums inline-flex items-center justify-center min-w-[1.65rem] h-6 px-2 rounded-full text-xs font-bold bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/25"
           >0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="materials">
+          <span class="flex items-center gap-3">
+            <i data-lucide="folder-archive" class="nav-icon w-5 h-5"></i>
+            <span>المواد والملازم</span>
+          </span>
+          <span
+            id="sidebar-materials-badge"
+            class="tabular-nums inline-flex items-center justify-center min-w-[1.65rem] h-6 px-2 rounded-full text-xs font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25"
+          >4</span>
         </button>
       </nav>
 
@@ -381,7 +392,7 @@
                 </div>
               </div>
 
-              <div class="pt-4 mt-4 border-t border-slate-200/70 dark:border-slate-800/80">
+              <div class="pt-4 mt-4 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   data-switch-tab="schedule"
@@ -389,6 +400,14 @@
                 >
                   <span>استعراض جدول المحاضرات</span>
                   <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+                </button>
+                <button
+                  type="button"
+                  data-switch-tab="materials"
+                  class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 hover:text-amber-500 transition"
+                >
+                  <i data-lucide="folder-archive" class="w-3.5 h-3.5"></i>
+                  <span>تحميل الملازم</span>
                 </button>
               </div>
             </article>
@@ -625,6 +644,55 @@
           <div id="assignments-list" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
         </section>
 
+        <!-- ================================================================
+             TAB 4: COURSES & STUDY MATERIALS (#tab-materials)
+             ================================================================ -->
+        <section id="tab-materials" class="tab-panel hidden space-y-6" aria-label="المواد والملازم">
+
+          <!-- Materials Header -->
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <div class="flex flex-wrap items-center gap-3">
+                <h2 class="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
+                  <span class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-600 to-blue-600 text-white shadow-md">
+                    <i data-lucide="folder-archive" class="w-5 h-5"></i>
+                  </span>
+                  <span>المواد والملازم الدراسية</span>
+                </h2>
+                <span
+                  id="materials-count-badge"
+                  class="tabular-nums inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25"
+                >4 مواد</span>
+                <span
+                  id="materials-files-badge"
+                  class="tabular-nums inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/25"
+                >25 ملف</span>
+              </div>
+              <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                جميع ملازم ومحاضرات ومختبرات المرحلة الأولى مرتبة ومضغوطة كملفات ZIP لتسهيل التحميل بنقرة واحدة
+              </p>
+            </div>
+          </div>
+
+          <!-- Search Toolbar -->
+          <div class="glass-card rounded-2xl p-4">
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input
+                type="search"
+                id="materials-search"
+                maxlength="100"
+                class="portal-input pr-10"
+                placeholder="ابحث باسم المادة، الأستاذ، أو اسم المحاضرة/المختبر..."
+                aria-label="البحث في المواد والملازم"
+              >
+            </div>
+          </div>
+
+          <!-- Subject Material Bundles Grid -->
+          <div id="materials-list" class="grid grid-cols-1 xl:grid-cols-2 gap-5"></div>
+        </section>
+
       </div>
 
       <!-- ==================================================================
@@ -672,14 +740,14 @@
     </main>
 
     <!-- ====================================================================
-         MOBILE BOTTOM NAVIGATION (STRICTLY 3 TABS, < lg)
+         MOBILE BOTTOM NAVIGATION (4 TABS, < lg)
          ==================================================================== -->
     <nav
       id="mobile-nav"
       class="glass-bottom-nav fixed bottom-0 inset-x-0 z-30 lg:hidden px-3 py-1.5"
       aria-label="التنقل السريع للجوال"
     >
-      <div class="grid grid-cols-3 gap-1.5 max-w-md mx-auto">
+      <div class="grid grid-cols-4 gap-1.5 max-w-md mx-auto">
         <button type="button" class="mobile-nav-item active" data-tab="dashboard" aria-current="page">
           <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
           <span>الرئيسية</span>
@@ -699,6 +767,17 @@
             >0</span>
           </span>
           <span>الواجبات</span>
+        </button>
+
+        <button type="button" class="mobile-nav-item" data-tab="materials">
+          <span class="relative inline-flex">
+            <i data-lucide="folder-archive" class="w-5 h-5"></i>
+            <span
+              id="mobile-materials-badge"
+              class="tabular-nums absolute -top-1.5 -left-2.5 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full text-[10px] font-extrabold bg-cyan-600 text-white inline-flex items-center justify-center"
+            >4</span>
+          </span>
+          <span>المواد</span>
         </button>
       </div>
     </nav>
